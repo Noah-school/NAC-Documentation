@@ -13,12 +13,14 @@ export function Mermaid({ chart }: { chart: string }) {
       const { default: mermaid } = await import('mermaid');
       mermaid.initialize({
         startOnLoad: false,
-        securityLevel: 'loose',
         theme: resolvedTheme === 'dark' ? 'dark' : 'default',
       });
       const { svg } = await mermaid.render(`mermaid-${id}`, chart);
       if (!cancelled) setSvg(svg);
-    })().catch(console.error);
+    })().catch((e) => {
+      console.error(e);
+      if (!cancelled) setSvg(`<pre>${String(chart).replace(/</g, '&lt;')}</pre>`);
+    });
     return () => {
       cancelled = true;
     };
