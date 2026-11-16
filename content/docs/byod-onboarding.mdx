@@ -58,7 +58,11 @@ Use the v2.0 paths together with the Graph user-info URL. Mixing the old v1 user
 
 **Authorized domains** is what an unregistered device may reach before it is authorised, so the Microsoft sign-in pages can load: `login.microsoftonline.com`, `login.microsoft.com`, `aadcdn.msftauth.net`, `aadcdn.msauth.net`, `logincdn.msftauth.net` and `graph.microsoft.com`, comma separated.
 
-**Step 2, Rule:** add an authentication rule named `students` with no conditions, action **Role** = `students` and action **Access duration** = `5 days`. PacketFence refuses a Role action without a duration. The 5 days is a default, not a policy.
+**Step 2, Rule:** add an authentication rule with no conditions, action **Role** = `students` and action **Access duration** = `5 days`. PacketFence refuses a Role action without a duration. The 5 days is a default, not a policy.
+
+<Callout type="warn" title="Check the role on the rule">
+The test below ran with this rule set to `students`. When this page was last checked against the live system (16 November) the only rule on `entra_portal` was called `fallback_unmatched` and assigned the role `guest`, so a new sign-in lands on the guest VLAN 40 instead of VLAN 20. Set the role to the one you want before testing.
+</Callout>
 
 ---
 
@@ -72,7 +76,7 @@ The portal only shows the Microsoft button when a portal module for it exists an
 
 **Step 3, Connection profile:** open the `byod-portal` profile in _Connection Profiles_.
 - **Root Portal Module:** `byod_policy`.
-- **Sources:** `entra_portal` only.
+- **Sources:** `entra_portal`. The live profile also lists `entra_cvo`.
 - **Automatically register devices:** off. With it on, the node is registered before the sign-in and the client never leaves the LAN.
 - **Filter:** `SSID` equals `NAC-Onboarding`.
 

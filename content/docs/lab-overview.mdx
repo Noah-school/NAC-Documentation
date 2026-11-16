@@ -51,7 +51,7 @@ OPNsense owns `.1` on VLANs 10 to 40 and Omada uses `.254`, so the two never cla
 | -------------------------------------- | --------------------------------------------------------- |
 | Role VLANs in OPNsense and Omada       | Done                                                      |
 | Roles and role-to-VLAN map             | Done                                                      |
-| BYOD portal with Entra ID sign-in      | Tested, student lands on VLAN 20                          |
+| BYOD portal with Entra ID sign-in      | Tested on 30 Oct with the `students` role (VLAN 20). The live rule now assigns `guest` (VLAN 40) |
 | 802.1X login on `NAC2`                 | Works with a local test account                           |
 | Group-based roles (staff or student)   | Rules saved, not tested through PacketFence               |
 | Wired 802.1X and MAB                   | Not started, 802.1X is off on the switch ports            |

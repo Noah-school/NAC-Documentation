@@ -32,7 +32,7 @@ architecture-beta
 
 
 ## Where we are
-The wireless side works end to end. A student joins the open `NAC-Onboarding` SSID, signs in with a Microsoft 365 account on the PacketFence portal and lands on the student VLAN. Staff and managed devices (EAP-TLS), wired 802.1X, group-based roles and internet rules per VLAN are still open, see [Known issues](/docs/known-issues).
+The wireless side works end to end. A student joins the open `NAC-Onboarding` SSID, signs in with a Microsoft 365 account on the PacketFence portal and lands on the VLAN of the role the rule assigns (the student VLAN when the rule gives `students`). Staff and managed devices (EAP-TLS), wired 802.1X, group-based roles and internet rules per VLAN are still open, see [Known issues](/docs/known-issues).
 
 <Cards>
   <Card title="Lab overview" href="/docs/lab-overview">
