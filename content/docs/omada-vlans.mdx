@@ -1,0 +1,93 @@
+---
+title: Omada VLANs and SSIDs
+description: Create the role VLANs in Omada, check the switch ports and add the onboarding SSID.
+---
+
+## Overview
+
+Omada only needs to know the VLANs exist and that they are tagged on the trunk ports. The address and DHCP for VLANs 10 to 40 come from OPNsense, so DHCP is **disabled** in Omada.
+
+| VLAN | Name         | Interface IP in Omada |
+| ---- | ------------ | --------------------- |
+| 10   | staff        | `192.168.10.254/24`   |
+| 20   | students     | `192.168.20.254/24`   |
+| 30   | iot          | `192.168.30.254/24`   |
+| 40   | guest        | `192.168.40.254/24`   |
+| 50   | registration | `192.168.50.254/24`   |
+
+The address ends in `.254` on purpose. OPNsense already owns `.1`, and a duplicate would cause trouble.
+
+---
+
+## Create a VLAN
+
+**Step 1, LAN list:** in the site go to _Network Config > Network Settings > LAN_ and click **Add**.
+
+**Step 2, Form:**
+- **Network Name:** for example `staff`.
+- **VLAN:** _Single_, `10`.
+- **IP Address/Mask:** Omada suggests `192.168.10.1/24`. Change the last octet to `254`.
+- **DHCP Service:** _Disabled_.
+
+![omada-04-add-lan-form-filled-staff](./images/omada-04-add-lan-form-filled-staff.webp)
+
+**Step 3, Ports:** click **Next** and **Skip** the port selection. Port membership is checked below, and selecting ports here can change the uplink by accident.
+
+**Step 4, Apply:** check the summary, **Apply**, then **Got It** and **Finish**. Repeat for the other VLANs.
+
+![omada-08-lan-vlan-list-after](./images/omada-08-lan-vlan-list-after.webp)
+
+---
+
+## Check the ports
+
+Open _Devices_, click the switch, then **Manage Device > Ports**. Port 1 is the uplink towards OPNsense and the NUC, port 2 is the AP. On port 1 the VLAN configuration should read:
+
+- **Profile:** `All`.
+- **Native Network:** Default (1), untagged.
+- **Network Tags Setting:** **Allow All**.
+
+_Allow All_ tags every network on the port, including ones created later, so new VLANs reach the AP without extra work. Leave the page without saving.
+
+![omada-11-port1-vlan-configuration](./images/omada-11-port1-vlan-configuration.webp)
+
+<Callout title="No VLAN on the SSID">
+Do not set a VLAN on the `NAC2` SSID. The RADIUS profile has VLAN assignment on, so the AP uses the VLAN that PacketFence sends for each user.
+</Callout>
+
+---
+
+## Registration VLAN
+
+Unregistered BYOD devices need a VLAN of their own that differs from every role VLAN. Create `registration`, VLAN `50`, `192.168.50.254/24`, DHCP disabled, exactly like the others.
+
+![omada-19-registration-vlan50-created](./images/omada-19-registration-vlan50-created.webp)
+
+---
+
+## Onboarding SSID
+
+**Step 1, New SSID:** in _Network Config > Network Settings > WLAN_ click **Add SSID**.
+- **Network Name:** `NAC-Onboarding`.
+- **Band:** 2.4 GHz and 5 GHz. Untick 6 GHz, since an open network is not allowed there.
+- **Security:** `None`.
+
+![omada-13-new-ssid-security-none](./images/omada-13-new-ssid-security-none.webp)
+
+**Step 2, MAC-based authentication:** go to _Network Config > Authentication > MAC-Based Authentication_, switch it on and choose type _RADIUS Auth_, SSID `NAC-Onboarding` and RADIUS profile `PacketFence`. Every device that joins the SSID is now sent to PacketFence as a MAC authentication request. An unknown MAC lands in the registration VLAN.
+
+![omada-21-mac-auth-nac-onboarding](./images/omada-21-mac-auth-nac-onboarding.webp)
+
+**Step 3, CoA:** edit the `PacketFence` RADIUS profile and tick **RADIUS CoA**, with the same shared secret as in PacketFence. Without it PacketFence cannot move a device to its role VLAN after registration. The profile is shared with `NAC2`, so test `NAC2` again afterwards.
+
+![omada-20-radius-profile-coa-enabled](./images/omada-20-radius-profile-coa-enabled.webp)
+
+<Callout type="warn" title="Hide the shared secret">
+The password fields have a show/hide icon. Leave them hidden while working, or the secret ends up in screenshots.
+</Callout>
+
+---
+
+## The external portal route (dropped)
+
+First attempt was an Omada **External Portal Server** pointing at PacketFence. It does not work: Omada's portal only takes an IP and port and expects the server to speak Omada's own authorise protocol. PacketFence finds the client by IP, and because OPNsense NATs the traffic it saw `10.0.0.11` for every client and registered OPNsense's own interface instead of the device. The route was removed. Open SSID with MAC authentication and a registration VLAN is what the lab uses.

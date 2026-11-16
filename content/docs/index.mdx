@@ -1,6 +1,6 @@
 ---
 title: NAC Documentation
-description: Installation guides for the Applied Security Project NAC proof of concept.
+description: Installation and configuration guides for the Applied Security Project NAC proof of concept.
 ---
 
 ## Introduction
@@ -31,7 +31,13 @@ architecture-beta
 ```
 
 
+## Where we are
+The wireless side works end to end. A student joins the open `NAC-Onboarding` SSID, signs in with a Microsoft 365 account on the PacketFence portal and lands on the student VLAN. Staff and managed devices (EAP-TLS), wired 802.1X, group-based roles and internet rules per VLAN are still open, see [Known issues](/docs/known-issues).
+
 <Cards>
+  <Card title="Lab overview" href="/docs/lab-overview">
+    Hosts, addresses, VLAN plan and the current status.
+  </Card>
   <Card title="Omada SDN controller" href="/docs/omada-tp-link-install">
     Install the TP-Link Omada controller, register an account and adopt devices.
   </Card>
@@ -46,6 +52,21 @@ architecture-beta
   </Card>
   <Card title="Entra ID connection" href="/docs/EntraID-Connection">
     Add the Intune cloud service in PacketFence.
+  </Card>
+  <Card title="OPNsense VLANs and DHCP" href="/docs/opnsense-vlans-dhcp">
+    Role VLANs, DHCP per VLAN and fixed addresses for the lab devices.
+  </Card>
+  <Card title="Omada VLANs and SSIDs" href="/docs/omada-vlans">
+    Create the VLANs, check the trunk ports and add the onboarding SSID.
+  </Card>
+  <Card title="PacketFence configuration" href="/docs/packetfence-configuration">
+    Roles, the role-to-VLAN map and the registration network.
+  </Card>
+  <Card title="BYOD onboarding" href="/docs/byod-onboarding">
+    Portal sign-in with Entra ID and the move to the student VLAN.
+  </Card>
+  <Card title="Known issues" href="/docs/known-issues">
+    What is not covered yet and the audit findings.
   </Card>
   <Card title="Test devices" href="/docs/Devices">
     Pass a USB Wi-Fi adapter through to a VM for 802.1X testing.

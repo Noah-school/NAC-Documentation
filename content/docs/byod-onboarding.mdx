@@ -1,0 +1,161 @@
+---
+title: BYOD Onboarding
+description: Let a student join an open SSID, sign in with a Microsoft 365 account in the PacketFence portal and land on the student VLAN.
+---
+
+## Overview
+
+A student joins the open `NAC-Onboarding` SSID, lands on the PacketFence portal, signs in with their Microsoft 365 account and ends up on the student VLAN. This has been tested end to end with a test student on the BYOD-WIN VM.
+
+The flow:
+
+1. The device joins `NAC-Onboarding`. Omada sends a MAC authentication to PacketFence. The device is unknown, so it gets the registration **VLAN 50**.
+2. DHCP, DNS and the portal come from PacketFence on VLAN 50. The portal offers _Sign in with your Microsoft 365 account_.
+3. After the Microsoft sign-in PacketFence has the e-mail address, a rule matches and the node gets the role `students`.
+4. PacketFence sends a RADIUS Disconnect to the AP. The device reconnects, MAC authentication now returns **VLAN 20** and OPNsense hands out a `192.168.20.x` address.
+
+The [Omada side](/docs/omada-vlans) (SSID, MAC authentication, CoA) and the [PacketFence roles](/docs/packetfence-configuration) have to be in place first.
+
+---
+
+## The app in Entra ID
+
+This is a second app registration, separate from the [Intune one](/docs/EntraID-Configuration), because the portal signs in a user through the browser instead of reading data as a service.
+
+**Step 1, New registration:** in _App registrations_ click **New registration**. Name `PacketFence-Portal-BYOD`, **Single tenant only**, redirect URI platform **Web** with value `https://packetfence.packetfence.org/oauth2/callback`.
+
+The host in the redirect URI is the portal name PacketFence uses by default. It must match the **Portal URL** in PacketFence exactly.
+
+**Step 2, Secret:** under _Certificates & secrets_ create a client secret and copy the **Value**, which is only shown once. Type it into PacketFence yourself and keep it out of notes and chat.
+
+**Step 3, Consent:** delegated `User.Read` is there by default. A tenant admin must **Grant admin consent**, otherwise the sign-in stops at "Need admin approval".
+
+**Step 4, E-mail address:** PacketFence takes the username from the `email` field of Microsoft's user-info answer, and Entra only fills it when the user's own **Email** property is set (_Users > the user > Edit properties > Contact information_). Without it the sign-in works at Microsoft, but PacketFence gets an empty username and crashes.
+
+---
+
+## The OpenID source in PacketFence
+
+The Azure AD source from the [Entra ID connection](/docs/EntraID-Connection) page can only look up groups. It cannot check a typed password, so the portal needs an **OpenID** source.
+
+**Step 1, New source:** in _Configuration > Policies and Access Control > Authentication Sources_ choose **New external source > OpenID**.
+
+| Field                  | Value                                                                  |
+| ---------------------- | ---------------------------------------------------------------------- |
+| Name                   | `entra_portal`                                                         |
+| App ID                 | Application (client) ID of the portal app                              |
+| App Secret             | The secret **Value**, typed by the admin                               |
+| API URL                | `https://login.microsoftonline.com`                                    |
+| API Authorize Path     | `/<tenant ID>/oauth2/v2.0/authorize`                                   |
+| API Token Path         | `/<tenant ID>/oauth2/v2.0/token`                                       |
+| Scope                  | `openid profile email`                                                 |
+| API URL of logged user | `https://graph.microsoft.com/oidc/userinfo`                            |
+| Portal URL             | `https://packetfence.packetfence.org/oauth2/callback`                  |
+| Username attribute     | `email`                                                                |
+| Person mappings        | `email` to `email`                                                     |
+
+Use the v2.0 paths together with the Graph user-info URL. Mixing the old v1 user-info URL with v2.0 tokens gives "Failed to validate the token".
+
+**Authorized domains** is what an unregistered device may reach before it is authorised, so the Microsoft sign-in pages can load: `login.microsoftonline.com`, `login.microsoft.com`, `aadcdn.msftauth.net`, `aadcdn.msauth.net`, `logincdn.msftauth.net` and `graph.microsoft.com`, comma separated.
+
+**Step 2, Rule:** add an authentication rule named `students` with no conditions, action **Role** = `students` and action **Access duration** = `5 days`. PacketFence refuses a Role action without a duration. The 5 days is a default, not a policy.
+
+---
+
+## Portal modules and profile
+
+The portal only shows the Microsoft button when a portal module for it exists and is part of the profile's root module.
+
+**Step 1, OpenID module:** in _Portal Modules_ create **New > Authentication > OpenID**. Name `entra_openid`, source `entra_portal`, PID field `email`.
+
+**Step 2, Root module:** create **New > Root** named `byod_policy` with the modules `entra_openid`, `default_show_local_account` and `default_provisioning_policy`, in that order.
+
+**Step 3, Connection profile:** open the `byod-portal` profile in _Connection Profiles_.
+- **Root Portal Module:** `byod_policy`.
+- **Sources:** `entra_portal` only.
+- **Automatically register devices:** off. With it on, the node is registered before the sign-in and the client never leaves the LAN.
+- **Filter:** `SSID` equals `NAC-Onboarding`.
+
+**Step 4, Restart:** restart `httpd.portal` so the profile applies, and `pfdns` and `iptables` so the sign-in domains are applied.
+
+---
+
+## Make the role move work
+
+After the portal login PacketFence must move the device from VLAN 50 to VLAN 20. That needs a RADIUS Disconnect to the AP, and three things have to be right.
+
+**1, Switch type:** switch `192.168.0.0/24` must not be `Generic`, which cannot disconnect a client. Set **Type** to _Ruckus Wireless Controllers_ and **Deauthentication Method** to _RADIUS_. Omada accepts the standard Disconnect-Request on UDP `3799`.
+
+**2, Connector:** on the switch's _RADIUS_ tab turn **Use Connector For Deauth** off. With it on, the request leaves through PacketFence's Docker connector and never arrives.
+
+**3, Path to the AP:** PacketFence and the AP reach each other over NetBird. The PacketFence VM has to be enrolled with `netbird up --disable-dns` (without that flag NetBird takes port 53 and `pfdns` fails), and the NetBird network `192.168.0.0/24` must be routed to it. `ping 192.168.0.93` from the PacketFence VM must work.
+
+<Callout title="Run NetBird changes from the console">
+`netbird down` drops a NetBird SSH session. Do the `down` and `up --disable-dns` from the Proxmox console of the VM. The VM then no longer resolves `*.netbird.cloud` names, while NetBird itself keeps working.
+</Callout>
+
+---
+
+## Proxmox trunk ports
+
+On a VLAN-aware bridge a VM NIC only carries the VLANs it is told about. Without that, frames for the VLAN never reach the VM: Windows shows a `169.254.x.x` address and "No internet", and a packet capture on the VM stays empty.
+
+Run on the Proxmox host. Quote the value, because the `;` would otherwise end the command.
+
+```bash
+# OPNsense: carries the four role VLANs
+qm set 100 --net1 '<existing net1 value>,trunks=10;20;30;40'
+
+# PacketFence: carries the registration VLAN
+qm set 101 --net1 '<existing net1 value>,trunks=50'
+```
+
+Take the existing `net1` value (MAC, bridge, `firewall=1`) from `qm config <id>` and only add `trunks=`. The change applies live. Check with `bridge vlan show dev <tap or fwpr port>`.
+
+<Callout type="warn" title="New VLAN, new trunks entry">
+Whenever a VLAN is added, update the NIC of every VM that must see it.
+</Callout>
+
+---
+
+## Test
+
+Unregister the node first (_Nodes > the MAC > Status Unregistered_), forget `NAC-Onboarding` in Windows and join it again.
+
+What the PacketFence log shows for a successful run:
+
+| Step | Event                                                                                  |
+| ---- | -------------------------------------------------------------------------------------- |
+| 1    | MAC authentication, node `unreg`, Access-Accept with **VLAN 50**                       |
+| 2    | `OAuth2 successfull for username <e-mail>`, the portal login through Entra             |
+| 3    | `deauthenticating`, the Disconnect to the AP                                           |
+| 4    | MAC authentication again, status `reg`, role `students`, Access-Accept with **VLAN 20** |
+
+The portal then confirms that the role was assigned and the network is being enabled.
+
+![pf-22-portal-role-students-assigned](./images/pf-22-portal-role-students-assigned.webp)
+
+Windows shows the network as connected without the "No internet" warning.
+
+![win-01-wifi-connected-open](./images/win-01-wifi-connected-open.webp)
+
+Omada _Clients_ shows the device on `NAC-Onboarding`, VLAN `20`, and OPNsense _Dnsmasq > Leases_ lists a `192.168.20.x` address for its MAC.
+
+---
+
+## Problems met
+
+| Symptom                                             | Cause                                                       | Fix                                                        |
+| --------------------------------------------------- | ----------------------------------------------------------- | ---------------------------------------------------------- |
+| Portal shows a password form, not Microsoft         | Only the default portal module                              | Portal modules and profile above                           |
+| "Need admin approval"                               | `User.Read` not consented                                   | Grant admin consent                                        |
+| Crash in `OpenIDSource.pm`                          | User has no Email property, so the username is empty        | Fill in Email, keep the `email` mapping                    |
+| "Failed to validate the token"                      | v1 user-info URL with v2.0 tokens                           | Use the Graph user-info URL                                |
+| Node is `reg` but the device stays on the LAN       | Auto-register was on                                        | Turn it off on the profile                                 |
+| `169.254.x.x` address on VLAN 50 or 20              | VM NIC only allowed VLAN 1                                  | `trunks=` on the VM NIC                                    |
+| `pfdns`: address already in use                     | NetBird DNS on port 53                                      | `netbird up --disable-dns`                                 |
+| Portal says network connectivity is not detected    | No Disconnect reached the AP                                | Switch type, connector and path above                      |
+
+<Callout type="warn" title="Replace the secrets seen on screen">
+The client secret of the portal app and the RADIUS shared secret were visible during setup. Create new ones before the lab is shared further.
+</Callout>

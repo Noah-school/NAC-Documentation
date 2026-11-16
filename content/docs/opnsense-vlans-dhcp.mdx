@@ -1,0 +1,76 @@
+---
+title: OPNsense VLANs and DHCP
+description: Create the role VLANs on OPNsense and hand out addresses on them.
+---
+
+## Overview
+
+OPNsense is the gateway for the LAN. For dynamic VLANs it needs one interface per role VLAN, with an address and a DHCP range. The VLANs sit on the LAN NIC (`vtnet1`).
+
+| VLAN | Name     | Interface IP      | DHCP range   |
+| ---- | -------- | ----------------- | ------------ |
+| 10   | staff    | `192.168.10.1/24` | .100 to .200 |
+| 20   | students | `192.168.20.1/24` | .100 to .200 |
+| 30   | IoT      | `192.168.30.1/24` | .100 to .200 |
+| 40   | guest    | `192.168.40.1/24` | .100 to .200 |
+
+Firewall rules per VLAN are not part of this page. Until they exist, a VLAN interface drops all traffic, so clients get an address but no internet.
+
+---
+
+## Create the VLAN interfaces
+
+**Step 1, Devices:** go to _Interfaces > Devices > VLAN_ and click **Add**. Parent `vtnet1`, tag `10`, and a description. Repeat for 20, 30 and 40.
+
+**Step 2, Assignments:** in _Interfaces > Assignments_ assign each new device, enable it and give it a static IPv4 address (for example `192.168.10.1/24`). Name them `VLAN10` and so on, then **Apply**.
+
+![opn-30-assignments-vlans](./images/opn-30-assignments-vlans.webp)
+
+---
+
+## Turn on DHCP
+
+**Step 1, Interfaces:** in _Services > Dnsmasq DNS & DHCP > General_ open the **Interface** list and tick `VLAN10` to `VLAN40`. Keep `LAN`, and do not add WAN or NetBird. Click **Apply**.
+
+![opn-33-vlans-ticked](./images/opn-33-vlans-ticked.webp)
+
+**Step 2, DHCP ranges:** on the _DHCP ranges_ tab click **+**. Choose the interface first (the default is "Any"), then the start and end address and a description such as `VLAN10 staff`. Repeat per VLAN and **Apply**.
+
+![opn-40-ranges-three-saved](./images/opn-40-ranges-three-saved.webp)
+
+---
+
+## Fixed addresses for the lab devices
+
+The controller, the AP and the switch should keep their address, or adoption and the PacketFence switch entries break. In _Services > Dnsmasq DNS & DHCP > Hosts_ add a reservation for each (type the IP and MAC and press Enter in the tag fields), then **Apply**.
+
+| Host   | IP              |
+| ------ | --------------- |
+| omada  | `192.168.0.77`  |
+| ap     | `192.168.0.93`  |
+| switch | `192.168.0.206` |
+
+![opn-14-host-saved-apply](./images/opn-14-host-saved-apply.webp)
+
+---
+
+## CoA from PacketFence to the AP
+
+PacketFence sits on OPNsense's WAN side and the AP on the LAN. A Change of Authorization or Disconnect (UDP `3799`) therefore has to find a way across. In this lab it travels over NetBird: the PacketFence VM is enrolled, and the `192.168.0.0/24` network is routed to it (see [BYOD onboarding](/docs/byod-onboarding#make-the-role-move-work)).
+
+If you want it to go through OPNsense instead, two things matter:
+
+- **Block private networks** on the WAN interface drops traffic from `10.0.0.10`.
+- A WAN pass rule is needed: UDP, source `10.0.0.10`, destination `192.168.0.0/24`, port `3799`.
+
+<Callout type="warn" title="Unticking weakens the WAN">
+Block private networks protects the WAN against private source addresses. It is only acceptable to untick it here because the WAN is the internal VNET, not an internet uplink.
+</Callout>
+
+---
+
+## Test
+
+- _Interfaces > Overview_ shows the four VLAN interfaces up with their addresses.
+- _Services > Dnsmasq > Leases_ lists clients per subnet once a device lands on a VLAN.
+- Proxmox must carry the tags: the OPNsense VM's LAN NIC needs `trunks=10;20;30;40`, see [BYOD onboarding](/docs/byod-onboarding#proxmox-trunk-ports).

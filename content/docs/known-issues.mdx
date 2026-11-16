@@ -1,0 +1,21 @@
+---
+title: Known Issues and Next Steps
+description: What the proof of concept does not cover yet.
+---
+
+## Not covered yet
+
+- **Group-based roles.** The OpenID portal gives every signed-in user the `students` role, because the user-info answer has no Entra groups. Staff versus student needs the `groups` claim in the app and a rule that reads it. The group rules on the Azure AD source are saved, and the Graph lookup for a test student returned the right group, but they are not used by the portal.
+- **Internet from the role VLANs.** OPNsense only has the default DHCP rules on those interfaces. Add an allow rule per role VLAN.
+- **Wired 802.1X and MAB.** 802.1X is off on all switch ports. Printers and IoT devices need their MAC registered in PacketFence with the `iot` role and MAB enabled on the port.
+- **EAP-TLS for managed devices.** PacketFence has no PKI provider yet, and Entra has no NTLM hashes, so PEAP-MSCHAPv2 cannot validate against it. Managed devices need certificates (Intune SCEP), students use the portal.
+- **Second tenant.** The sources only cover the tenant of the app registrations.
+- **Reboot persistence.** Not checked for NetBird on the PacketFence VM, `eth1` on the PacketFence VM and the Proxmox `trunks` settings (these are in the VM config, so they should survive).
+
+## Important issues
+
+| Area        | Finding                                                                                                       |
+| ----------- | ------------------------------------------------------------------------------------------------------------- |
+| Switch      | 802.1X is not enforced on any port, so wired access is not controlled yet.                                     |
+| OPNsense    | The role VLANs have no firewall rules, and the LAN rules allow any traffic.                                    |
+| Proxmox     | The Proxmox firewall is off, the LAN depends on one USB Ethernet adapter, and the only backup sits on the same disk. |

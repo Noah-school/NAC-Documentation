@@ -14,8 +14,8 @@ The **shared secret** must be exactly the same on both sides. Generate one long 
 
 | Value           | Used in this lab                    |
 | --------------- | ----------------------------------- |
-| PacketFence IP  | `100.88.124.105` (over the tunnel)  |
-| Omada device IP | `100.88.41.96`                      |
+| PacketFence IP  | `10.0.0.10` (VNET behind OPNsense)  |
+| RADIUS client   | `192.168.0.0/24` (the LAN with the AP) |
 | Auth port       | `1812`                              |
 | Accounting port | `1813`                              |
 | CoA port        | `3799`                              |
@@ -61,8 +61,8 @@ Save the profile, then select it in the WLAN (_WPA-Enterprise_) and in the switc
 In the PacketFence admin UI go to _Configuration > Policies and Access Control > Network Devices > Switches_ and click **New Switch > default**.
 
 **Step 1, Definition tab:**
-- **IP Address:** the Omada device IP. PacketFence only answers RADIUS requests from known IPs.
-- **Type:** change it from _Standard Switch (template based)_ to `Generic`. There is no dedicated Omada module, and Generic works with standard RADIUS attributes.
+- **IP Address:** `192.168.0.0/24`. PacketFence only answers RADIUS requests from known addresses, and a network entry covers the AP and the switch.
+- **Type:** there is no Omada module. `Generic` accepts logins with standard RADIUS attributes, but it cannot disconnect a client. Use `Ruckus Wireless Controllers` so PacketFence can send a Disconnect after registration (see [BYOD onboarding](/docs/byod-onboarding#make-the-role-move-work)).
 - **Mode:** `Production`.
 - **Deauthentication Method:** `RADIUS`.
 - Leave the rest on the defaults.
@@ -75,6 +75,7 @@ In the PacketFence admin UI go to _Configuration > Policies and Access Control >
 - **Secret Passphrase:** the same shared secret as in the Omada profile.
 - **Use CoA:** Yes (default).
 - **CoA Port:** `3799`, matching the CoA setting in Omada.
+- **Use Connector For Deauth:** off.
 
 Click **Create**.
 

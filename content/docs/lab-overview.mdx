@@ -1,0 +1,59 @@
+---
+title: Lab Overview
+description: What runs where in the lab, the addresses in use and the VLAN plan.
+---
+
+## Hosts
+
+Everything runs on one NUC with Proxmox (`nucproxmox02`). The NUC is reached remotely over NetBird.
+
+| VM / CT | Name       | Role                                           | Address                          |
+| ------- | ---------- | ---------------------------------------------- | -------------------------------- |
+| 100     | OPNsense   | Firewall, gateway, DHCP and DNS for the LAN    | WAN `10.0.0.11`, LAN `192.168.0.1` |
+| 101     | PacketFence | NAC, RADIUS, captive portal                   | `10.0.0.10`                      |
+| 102     | Omada      | TP-Link Omada controller (LXC)                 | `192.168.0.77`                   |
+| 103     | BYOD-WIN   | Unmanaged Windows test client                  | DHCP                             |
+| 104     | CORP-WIN   | Managed Windows test client                    | DHCP                             |
+
+The physical devices hang off the LAN: the EAP772 access point (`192.168.0.93`) and the SG2008P switch (`192.168.0.206`).
+
+## Bridges
+
+| Bridge  | Use                                                              |
+| ------- | ---------------------------------------------------------------- |
+| `vmbr0` | WAN towards the Bletchley network                                |
+| `vmbr1` | LAN, through a USB Ethernet adapter, VLAN-aware                  |
+| VNET    | Internal `10.0.0.0/24` between OPNsense and PacketFence          |
+
+## VLAN plan
+
+| VLAN | Name         | Subnet            | DHCP from    | Use                               |
+| ---- | ------------ | ----------------- | ------------ | --------------------------------- |
+| 1    | Default      | `192.168.0.0/24`  | OPNsense     | Management, `NAC2` fallback       |
+| 10   | staff        | `192.168.10.0/24` | OPNsense     | Staff and teachers                |
+| 20   | students     | `192.168.20.0/24` | OPNsense     | Students                          |
+| 30   | iot          | `192.168.30.0/24` | OPNsense     | Printers and IoT (MAB)            |
+| 40   | guest        | `192.168.40.0/24` | OPNsense     | Guests                            |
+| 50   | registration | `192.168.50.0/24` | PacketFence  | Unregistered BYOD devices         |
+
+OPNsense owns `.1` on VLANs 10 to 40 and Omada uses `.254`, so the two never clash. VLAN 50 has no OPNsense interface on purpose: PacketFence is the DHCP server, DNS server and portal there, and the network has no internet.
+
+## SSIDs
+
+| SSID             | Security       | Purpose                                                          |
+| ---------------- | -------------- | ---------------------------------------------------------------- |
+| `NAC2`           | WPA-Enterprise | 802.1X against PacketFence                                       |
+| `NAC-Onboarding` | Open           | MAC authentication, then registration through the portal (BYOD)  |
+
+## Where things stand
+
+| Area                                   | Status                                                    |
+| -------------------------------------- | --------------------------------------------------------- |
+| Role VLANs in OPNsense and Omada       | Done                                                      |
+| Roles and role-to-VLAN map             | Done                                                      |
+| BYOD portal with Entra ID sign-in      | Tested, student lands on VLAN 20                          |
+| 802.1X login on `NAC2`                 | Works with a local test account                           |
+| Group-based roles (staff or student)   | Rules saved, not tested through PacketFence               |
+| Wired 802.1X and MAB                   | Not started, 802.1X is off on the switch ports            |
+| EAP-TLS with Intune certificates       | Not started, no CA yet                                    |
+| Firewall rules per role VLAN           | Not done, so role VLANs have no internet yet              |
