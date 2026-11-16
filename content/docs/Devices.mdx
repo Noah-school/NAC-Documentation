@@ -1,10 +1,36 @@
 ---
 title: Test Devices
-description: Prepare a virtual client to test wired and wireless 802.1X against PacketFence.
+description: Prepare virtual clients to test wired and wireless 802.1X against PacketFence.
 ---
 
-## USB Wi-Fi adapter in Proxmox
+## Overview
 
-To test wireless 802.1X from a VM, pass a USB Wi-Fi adapter through to it. In Proxmox, select the VM and go to _Hardware > Add > USB Device_, choose **Use USB Vendor/Device ID** and pick the adapter (here `802.11ac WLAN Adapter (2357:011e)`). Using the vendor/device ID instead of the port means it keeps working if you plug it into a different USB port.
+Two Windows VMs on the Proxmox host act as clients. One stands in for an unmanaged student device (BYOD), the other for a managed staff laptop.
+
+| VM  | Name     | Stands in for                | Status                                   |
+| --- | -------- | ---------------------------- | ---------------------------------------- |
+| 103 | BYOD-WIN | Unmanaged student device     | Used for the [BYOD onboarding](/docs/byod-onboarding) test |
+| 104 | CORP-WIN | Managed (Intune) staff device | Not used for a test yet                  |
+
+---
+
+## BYOD Windows
+
+Virtual machine: `VM 103 (BYOD-WIN)`
+ISO: `tiny11_2023h2_20x64.iso`
+
+**Additional installs:** the NetBird client, to reach the VM remotely and to test devices from outside the lab.
+
+**USB Wi-Fi adapter in Proxmox:** to test wireless 802.1X from a VM, pass a USB Wi-Fi adapter through to it. In Proxmox, select the VM and go to _Hardware > Add > USB Device_, choose **Use USB Vendor/Device ID** and pick the adapter (here `802.11ac WLAN Adapter (2357:011e)`). Using the vendor/device ID instead of the port means it keeps working if you plug it into a different USB port.
 
 ![RADIUS-1792623348572](./images/RADIUS-1792623348572.webp)
+
+**Test:** join `NAC-Onboarding` in Windows, open the portal, sign in with the test student account and check that the device ends up on the student VLAN. The full flow is on the [BYOD onboarding](/docs/byod-onboarding#test) page.
+
+---
+
+## Intune managed Windows
+
+Virtual machine: `VM 104 (CORP-WIN)`
+
+This client is meant to test the managed path: a device that is enrolled in Intune gets a certificate and connects with EAP-TLS, without a portal. That path is not built yet. It needs a certificate authority and a PKI provider in PacketFence, and Intune must roll out the certificate (see [Known issues](/docs/known-issues)). Until then this section only records which VM is reserved for it.
