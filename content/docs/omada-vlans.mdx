@@ -23,6 +23,10 @@ The address ends in `.254` on purpose. OPNsense already owns `.1`, and a duplica
 
 **Step 1, LAN list:** in the site go to _Network Config > Network Settings > LAN_ and click **Add**.
 
+![omada-01-network-config-menu](./images/omada-01-network-config-menu.jpg)
+
+![omada-02-lan-vlan-list-before](./images/omada-02-lan-vlan-list-before.jpg)
+
 **Step 2, Form:**
 - **Network Name:** for example `staff`.
 - **VLAN:** _Single_, `10`.
@@ -41,7 +45,13 @@ The address ends in `.254` on purpose. OPNsense already owns `.1`, and a duplica
 
 ## Check the ports
 
-Open _Devices_, click the switch, then **Manage Device > Ports**. Port 1 is the uplink towards OPNsense and the NUC, port 2 is the AP. On port 1 the VLAN configuration should read:
+Open _Devices_, click the switch, then **Manage Device > Ports**. Port 1 is the uplink towards OPNsense and the NUC, port 2 is the AP.
+
+![omada-09-switch-side-panel](./images/omada-09-switch-side-panel.jpg)
+
+![omada-10-switch-ports-tab](./images/omada-10-switch-ports-tab.jpg)
+
+On port 1 the VLAN configuration should read:
 
 - **Profile:** `All`.
 - **Native Network:** Default (1), untagged.
