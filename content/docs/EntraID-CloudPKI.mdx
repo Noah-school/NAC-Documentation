@@ -1,0 +1,45 @@
+---
+title: Entra Cloud PKI for EAP-TLS
+description: Fixing the stuck issuing CA and setting up device client certificates for EAP-TLS.
+---
+
+## Overview
+
+PEAP-MSCHAPv2 cannot validate a password against `entra_cvo` because Entra ID does not expose NTLM-equivalent password hashes. EAP-TLS is the intended fix for the NAC2 802.1X wireless test profile, but EAP-TLS needs a PKI that can issue client certificates to managed devices. This page sets that PKI up using Microsoft Intune's **Cloud PKI** (no on-prem NDES/AD CS needed).
+
+Admin interface: [Microsoft Intune admin center](https://intune.microsoft.com), tenant `414wn4.onmicrosoft.com`.
+
+## The issuing CA was stuck
+
+Intune already had a Cloud PKI root CA (`Auth`, active, self-signed, valid to 2051, with both server-auth and client-auth extended key usage) and an issuing CA (`Auth issueing`) stuck permanently in **"Signing required."**
+
+![Cloud PKI list showing the stuck issuing CA](./images/entra-01-broken-issuing-ca.jpg)
+
+Its properties showed `Root CA source: Bring-your-own Root CA` and `Base CA: Is not signed`: it had been created as an externally-signed (BYOCA) CA, which needs a CSR downloaded, signed by an external CA, and the signed certificate re-uploaded. There is no external CA in this lab, so it could never leave this state.
+
+![Auth issueing stuck in "signing in behandeling"](./images/entra-02-ca-signing-required-detail.jpg)
+
+## A working issuing CA
+
+Created a second issuing CA, `Auth Issuing CA`, with **Root CA source: Intune** instead of bring-your-own — this chains it to and gets it auto-signed by the existing `Auth` root, with no CSR step. Settings: validity 4 years, extended key usage **Client auth**, CN `NAC Issuing CA`.
+
+![Auth Issuing CA now Active](./images/entra-03-fixed-issuing-ca-active.jpg)
+
+The original `Auth issueing` CA was left in place rather than deleted — it issues nothing, and deleting a CA is harder to undo than leaving an unused one.
+
+## Device certificate profiles
+
+Two Windows configuration profiles, both assigned to all devices:
+
+- **Trusted certificate** (`NAC Root CA Trust`): the `Auth` root CA's downloaded `.cer`, destination store **Computer certificate store – Root**.
+- **SCEP certificate** (`NAC Device Client Auth SCEP`): certificate type **Device**, subject name `CN={{AAD_Device_ID}}`, key storage TPM-if-present else software, key usage digital signature + key encipherment, 2048-bit RSA / SHA-256, root certificate `NAC Root CA Trust`, extended key usage **Client Authentication (1.3.6.1.5.5.7.3.2)**, SCEP server URL copied from the issuing CA's own `SCEP-URI` property.
+
+![SCEP profile created](./images/entra-04-scep-profile-created.jpg)
+
+## Still needed
+
+- **CORP-WIN is not Intune-enrolled yet.** The tenant currently has 3 Windows devices enrolled, none of them this VM, so it hasn't picked up either profile and has no certificate.
+- Once CORP-WIN has a certificate, **PacketFence** needs the `Auth` root CA imported as a trusted CA, and the `test-device` (NAC2, 802.1X) connection profile switched from PEAP-MSCHAPv2 to EAP-TLS.
+- Not yet tested live end-to-end.
+
+See [Known Issues](/docs/known-issues) for the current overall status.
