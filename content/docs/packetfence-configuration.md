@@ -22,6 +22,8 @@ The VLANs must exist in [OPNsense](/docs/opnsense-vlans-dhcp) and [Omada](/docs/
 
 **Step 1, Roles:** in _Configuration > Policies and Access Control > Roles_ click **New Role**.
 
+![pf-23-roles-list](./images/pf-23-roles-list.jpg)
+
 **Step 2, Fill in:** a **Name** (`staff`) and a **Description** (`Staff and teachers (VLAN 10)`). Leave the rest on the defaults and click **Create**. Repeat for `students` and `iot`.
 
 ![pf-04-role-staff-created](./images/pf-04-role-staff-created.webp)
@@ -33,6 +35,8 @@ The VLANs must exist in [OPNsense](/docs/opnsense-vlans-dhcp) and [Omada](/docs/
 PacketFence picks the switch entry that matches the address the RADIUS request comes from. Here that is `192.168.0.0/24`, which covers the AP.
 
 **Step 1, Switch entry:** open _Configuration > Policies and Access Control > Network Devices > Switches_ and click `192.168.0.0/24`.
+
+![pf-24-switches-list](./images/pf-24-switches-list.jpg)
 
 **Step 2, Roles tab:** **Role by VLAN ID** is on, and every role has a VLAN field.
 
@@ -82,3 +86,5 @@ This puts the portal next to the admin UI. That is fine for the lab. In producti
 1. Create two local users, `staff-test` (role `staff`) and `student-test` (role `students`), and type the passwords yourself.
 2. Connect to `NAC2` with each. The staff client should get `192.168.10.x` and the student client `192.168.20.x`.
 3. Check _Auditing > RADIUS Audit Log_ for the role and VLAN, _Omada > Clients_ for the VLAN and _OPNsense > Dnsmasq > Leases_ for the address.
+
+![pf-25-radius-audit-log](./images/pf-25-radius-audit-log.jpg)
