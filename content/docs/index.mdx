@@ -32,7 +32,7 @@ architecture-beta
 
 
 ## Where we are
-The wireless side works end to end. A student joins the open `NAC-Onboarding` SSID, signs in with a Microsoft 365 account on the PacketFence portal and lands on the VLAN of the role the rule assigns (the student VLAN when the rule gives `students`). Staff and managed devices (EAP-TLS), wired 802.1X, group-based roles and internet rules per VLAN are still open, see [Known issues](/docs/known-issues).
+The wireless BYOD side works end to end, including the group-based role assignment: a student joins the open `NAC-Onboarding` SSID, signs in with a Microsoft 365 account on the PacketFence portal, and lands on the VLAN of their Entra group's role (the student VLAN for a `students` group member). Managed devices (EAP-TLS) are in progress: the Entra/Intune certificate authority and device-certificate profiles now exist, but no device is enrolled yet and PacketFence hasn't switched to EAP-TLS. Wired 802.1X and internet rules per VLAN are still open, see [Known issues](/docs/known-issues).
 
 <Cards>
   <Card title="Lab overview" href="/docs/lab-overview">
@@ -52,6 +52,9 @@ The wireless side works end to end. A student joins the open `NAC-Onboarding` SS
   </Card>
   <Card title="Entra ID connection" href="/docs/EntraID-Connection">
     Add the Intune cloud service in PacketFence.
+  </Card>
+  <Card title="Entra Cloud PKI for EAP-TLS" href="/docs/EntraID-CloudPKI">
+    Intune certificate authority and device certificates for EAP-TLS.
   </Card>
   <Card title="OPNsense VLANs and DHCP" href="/docs/opnsense-vlans-dhcp">
     Role VLANs, DHCP per VLAN and fixed addresses for the lab devices.

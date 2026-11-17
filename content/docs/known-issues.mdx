@@ -22,3 +22,5 @@ description: What the proof of concept does not cover yet.
 | ----------- | ------------------------------------------------------------------------------------------------------------- |
 | Switch      | 802.1X is not enforced on any port, so wired access is not controlled yet.                                     |
 | Proxmox     | The LAN depends on one USB Ethernet adapter, no backups of any VM exist, and the host has no swap with about 80% of its RAM in use. |
+| Omada / PacketFence | The read-only audit accounts can read secrets in plaintext (Omada's device-account password and RADIUS accounting secret; PacketFence's Entra client secrets for `entra_portal`/`entra_cvo`). The `readonly` password is also reused between Omada and PacketFence. Rotate these and use unique passwords. |
+| OPNsense    | The `readonly` API key has write-capable config privileges (it is read-only by convention, not by permission); treat it as sensitive and remove it when the audit ends. |
