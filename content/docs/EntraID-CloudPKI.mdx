@@ -36,9 +36,15 @@ Two Windows configuration profiles, both assigned to all devices:
 
 ![SCEP profile created](./images/entra-04-scep-profile-created.jpg)
 
+Both profiles together in the Windows configuration policy list, confirming they're live:
+
+![Both profiles in the policy list](./images/entra-05-both-profiles-in-policy-list.jpg)
+
 ## Still needed
 
 - **CORP-WIN is not Intune-enrolled yet.** The tenant currently has 3 Windows devices enrolled, none of them this VM, so it hasn't picked up either profile and has no certificate.
+
+![Windows devices list: 3 enrolled, none of them CORP-WIN](./images/entra-06-windows-devices-no-corpwin.jpg)
 - Once CORP-WIN has a certificate, **PacketFence** needs the `Auth` root CA imported as a trusted CA, and the `test-device` (NAC2, 802.1X) connection profile switched from PEAP-MSCHAPv2 to EAP-TLS.
 - Not yet tested live end-to-end.
 
