@@ -10,6 +10,7 @@ This proof of concept shows how an organisation can move RADIUS authentication f
 ```mermaid
 architecture-beta
     service bletchley(internet)[Bletchley network]
+    service entra(cloud)[Entra ID]
 
     group nuc(server)[NUC]
     group vnet(cloud)[VNET] in nuc
@@ -28,6 +29,7 @@ architecture-beta
     omada:T -- B:opn
     omada:R -- B:sw
     sw:R -- L:ap
+    pf:T -- B:entra
 ```
 
 
