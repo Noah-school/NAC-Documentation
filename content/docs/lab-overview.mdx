@@ -55,5 +55,5 @@ OPNsense owns `.1` on VLANs 10 to 40 and Omada uses `.254`, so the two never cla
 | 802.1X login on `NAC2`                 | Works with a local test account                           |
 | Group-based roles (staff or student)   | Fixed and confirmed live (17 Nov); see [BYOD onboarding](/docs/byod-onboarding) |
 | Wired 802.1X and MAB                   | Not started, 802.1X is off on the switch ports            |
-| EAP-TLS with Intune certificates       | Intune CA and device-certificate profiles done; no device enrolled yet and PacketFence not yet switched to EAP-TLS, see [Entra Cloud PKI for EAP-TLS](/docs/EntraID-CloudPKI) |
+| EAP-TLS for managed devices             | Confirmed on two parallel routes: BYOD-portal PKI (see [PacketFence PKI and EAP-TLS for NAC2](/docs/packetfence-eaptls-nac2)) and Intune SCEP to PacketFence's PKI (see [PacketFence PKI with Intune SCEP](/docs/packetfence-pki-intune-scep)). Audit-log confirmation and a second managed device are still open. |
 | Firewall rules per role VLAN           | Not done, so role VLANs have no internet yet              |

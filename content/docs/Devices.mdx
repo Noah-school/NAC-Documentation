@@ -31,6 +31,6 @@ ISO: `tiny11_2023h2_20x64.iso`
 
 ## Intune managed Windows
 
-Virtual machine: `VM 104 (CORP-WIN)`
+Virtual machine: `VM 104 (CORP-WIN)`, reserved for this test but not yet used for it.
 
-This client is meant to test the managed path: a device that is enrolled in Intune gets a certificate and connects with EAP-TLS, without a portal. The certificate authority and device certificate profiles now exist in Intune (see [Entra Cloud PKI for EAP-TLS](/docs/EntraID-CloudPKI)), but this VM is not yet enrolled in Intune, so it has not received a certificate, and PacketFence's connection profile for NAC2 still needs to be switched from PEAP-MSCHAPv2 to EAP-TLS (see [Known issues](/docs/known-issues)). Until then this section only records which VM is reserved for it.
+A separate Autopilot-enrolled VM (`VITANT-94`, not VM 104) was used instead to prove the managed path end to end: [Entra-joined and Intune-enrolled](/docs/autopilot-enrollment), then given an EAP-TLS certificate via [PacketFence PKI with Intune SCEP](/docs/packetfence-pki-intune-scep) and connected to `NAC2`. Confirmation of that connection in PacketFence's own RADIUS Audit Log, and a second device to prove scalability, are still outstanding — see that page's "Known gaps".

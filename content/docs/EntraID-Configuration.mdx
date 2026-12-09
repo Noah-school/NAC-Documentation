@@ -82,6 +82,10 @@ This is read-only access: PacketFence can see devices and their compliance state
 
 ![EntraID-1792626086490](./images/EntraID-1792626086490.webp)
 
+<Callout title="Reusing this app for SCEP challenge validation">
+The same app registration is reused for [PacketFence PKI with Intune SCEP](/docs/packetfence-pki-intune-scep) — add the Intune `scep_challenge_provider` (Application) and Microsoft Graph `Application.Read.All` (Application) permissions here too, and grant admin consent again after adding them.
+</Callout>
+
 ---
 
 **Step 9, Grant admin consent:** the new permission shows _Admin consent required: Yes_. Click **Grant admin consent for &lt;tenant&gt;**.
@@ -96,29 +100,62 @@ Confirm with **Yes**. The status column should now show a green check for `Devic
 
 ## Verify with curl
 
-Before configuring PacketFence, check that the app can get a token and read Intune devices. `read -rs` reads the secret without echoing it or saving it in your shell history.
+Before configuring PacketFence, check that the app can get a token and read Intune devices. Run this from the PacketFence server itself to also confirm outbound connectivity to `login.microsoftonline.com` and `graph.microsoft.com` on port 443. `read -rs` reads the secret without echoing it or saving it in your shell history; use real values (no `<` `>`) for `TENANT`/`CLIENT`, each on its own line — a long single-line command tends to get mangled when pasted into a terminal.
 
 ```bash
+TENANT="<tenantID>"
+CLIENT="<clientID>"
+URL="https://login.microsoftonline.com/$TENANT/oauth2/v2.0/token"
 read -rs -p "Secret: " SECRET; echo
-TOKEN=$(curl -s -X POST "https://login.microsoftonline.com/<tenantID>/oauth2/v2.0/token" \
-  -d "client_id=<clientID>" \
+
+TOKEN=$(curl -s -X POST "$URL" \
+  -d "client_id=$CLIENT" \
   --data-urlencode "client_secret=$SECRET" \
   -d "scope=https://graph.microsoft.com/.default" \
-  -d "grant_type=client_credentials" | grep -o '"access_token":"[^"]*' | cut -d'"' -f4)
+  -d "grant_type=client_credentials" | jq -r .access_token)
 echo "${TOKEN:0:20}..."
 # output: eyJ0eXAiOiJKV1QiLCJu...
 ```
+
+<Callout type="warn" title="Prefer jq over grep/cut">
+`grep -o '"access_token":"[^"]*' | cut -d'"' -f4` silently returns nothing on a failed request, with no error visible. Use `jq -r .access_token`, and when the token comes back empty, re-run the same `curl` piped to `jq` instead (no `-r .access_token`) to see the full error response.
+</Callout>
 
 If you get a token, query the first three managed devices:
 
 ```bash
 curl -s -H "Authorization: Bearer $TOKEN" \
-  "https://graph.microsoft.com/v1.0/deviceManagement/managedDevices?\$top=3"
+  "https://graph.microsoft.com/v1.0/deviceManagement/managedDevices?\$top=3" | jq
 ```
 
 A JSON list of devices means the app registration works. Common errors:
 
 - **Empty token:** wrong tenant ID, client ID, or you used the Secret ID instead of the Value.
-- **`403 Forbidden`** on the device query: admin consent was not granted, or the permission was added as Delegated instead of Application.
+- **`AADSTS700016`** (`Application ... was not found in the directory`): the client ID belongs to a different tenant, or you copied the Object ID instead of the Application (client) ID. Compare both against the app's own Overview page.
+- **`403 Forbidden` / `Authorization_RequestDenied`** on the device/users query: admin consent was not granted, or the permission was added as Delegated instead of Application. A newly granted permission only takes effect in a **new** token — re-run the token request after granting consent.
+
+### Users and group membership
+
+The same flow, with different endpoints and permissions, also answers "which Entra group is this user in" — the basis for role/VLAN mapping. Add `User.Read.All` (and `GroupMember.Read.All` for group lookups) as Application permissions on the same app, grant admin consent, then:
+
+```bash
+# first three users
+curl -s -H "Authorization: Bearer $TOKEN" \
+  "https://graph.microsoft.com/v1.0/users?\$top=3&\$select=id,displayName,userPrincipalName,accountEnabled" | jq
+
+# one specific user
+curl -s -H "Authorization: Bearer $TOKEN" \
+  "https://graph.microsoft.com/v1.0/users/<UPN-or-object-id>?\$select=id,displayName,userPrincipalName,accountEnabled" | jq
+
+# that user's group membership
+curl -s -H "Authorization: Bearer $TOKEN" \
+  "https://graph.microsoft.com/v1.0/users/<UPN-or-object-id>/memberOf?\$select=id,displayName" | jq
+```
+
+An `@odata.nextLink` in the response is normal — it just means there are more results than `$top` returned.
+
+<Callout type="warn" title="Graph cannot validate passwords">
+This confirms Graph is useful for attribute and group lookups, but it has no endpoint that checks a user's password. PEAP-MSCHAPv2 against Entra ID is not possible through Graph (or at all, since Entra exposes no NTLM-equivalent hash) — EAP-TLS with certificates is the only path for managed devices. See [PacketFence PKI with Intune SCEP](/docs/packetfence-pki-intune-scep).
+</Callout>
 
 Next: [connect PacketFence to Entra ID](/docs/EntraID-Connection).

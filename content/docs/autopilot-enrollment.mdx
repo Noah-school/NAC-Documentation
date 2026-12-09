@@ -1,0 +1,63 @@
+---
+title: Windows Autopilot Enrollment
+description: Entra-join and Intune-enroll a managed Windows VM, as the base for certificate-based EAP-TLS.
+---
+
+## Overview
+
+Before a managed device can get an EAP-TLS certificate (see [PacketFence PKI with Intune SCEP](/docs/packetfence-pki-intune-scep)), it has to actually be Entra-joined and Intune-enrolled. **Microsoft Entra joined** (not hybrid join, which needs on-prem AD) via **Windows Autopilot** is the chosen method, using the Shift+F10 / `Get-WindowsAutopilotInfo` approach from the OOBE.
+
+**Confirmed working** (29 Oct–17 Nov): a Windows 11 VM was Entra-joined, Intune-enrolled, and a user signed in successfully.
+
+## Prerequisites
+
+- Intune admin role (or a test tenant), and an Intune-containing license for the enrolling user (see the `invalid_client` pitfall below).
+- Windows 11 Pro/Enterprise/Education (not Home).
+- Entra ID → Devices → Device settings: *Users may join devices to Microsoft Entra* enabled for the user/group.
+- Entra ID → Mobility (MDM and MAM) → Microsoft Intune: *MDM user scope* set to All or a group containing the user.
+- VM: Gen2/UEFI, Secure Boot, vTPM.
+
+## Deployment profile and dynamic group
+
+The "enrollment profile" is an **Autopilot Deployment Profile in Intune** (Devices → Windows → Enrollment → Windows Autopilot → Deployment profiles), not an Entra object. Entra only needs a **dynamic device group** that the profile assigns to.
+
+Dynamic group rule, matching on the Autopilot group tag:
+
+```
+(device.devicePhysicalIds -any (_ -eq "[OrderID]:<your-tag>"))
+```
+
+<Callout type="warn" title="The tag must match exactly">
+The group tag passed to `Get-WindowsAutopilotInfo -GroupTag <tag>` must exactly match `<your-tag>` in the group rule (case, spacing, everything). A mismatch leaves the device stuck at **Not assigned** in Intune's Autopilot device list, even though enrollment itself succeeded. After fixing the rule, the Autopilot device doesn't need to be re-registered — wait for the dynamic group to re-evaluate (minutes to over an hour), then the profile moves from *Not assigned* → *Assigning* → *Assigned*. Don't reboot the VM until it reaches *Assigned*.
+</Callout>
+
+## Registering the device from the OOBE
+
+In the OOBE, **Shift+F10** opens a command prompt (VM window must have focus):
+
+```powershell
+Get-WindowsAutopilotInfo -Online -GroupTag <your-tag>
+```
+
+<Callout type="warn" title="QEMU/Proxmox VMs have no BIOS serial number">
+`Add-AutopilotImportedDevice : Cannot bind argument to parameter 'serialNumber' because it is null.` — a QEMU VM's BIOS serial is empty (`(Get-CimInstance Win32_BIOS).SerialNumber` confirms it). Two fixes: set one on the hypervisor before first boot (`qm set <vmid> --smbios1 serial=<unique-value>` on Proxmox), or export to CSV (`Get-WindowsAutopilotInfo -OutputFile C:\hwid.csv -GroupTag <tag>`) and fill in the *Device Serial Number* column by hand before importing into Intune.
+</Callout>
+
+At the "Sign in to all your apps and websites on this device?" prompt, choose **No, sign in to this app only**. Choosing "Yes" workplace-joins the VM under the signing-in account, which can interfere with the later Entra join.
+
+<Callout title="0xCAA80000 — not a network problem"><code>We can't connect you ... 0xCAA80000 ... login.microsoftonline.com</code> during the interactive sign-in is a Windows Account Manager (WAM) failure in the OOBE, not DNS/firewall/proxy — confirm with <code>Test-NetConnection login.microsoftonline.com -Port 443</code> first. Workarounds: the CSV export route above, or device-code sign-in (<code>Connect-MgGraph -Scopes "DeviceManagementServiceConfig.ReadWrite.All","Group.ReadWrite.All","Organization.Read.All" -UseDeviceAuthentication</code> before <code>Get-WindowsAutopilotInfo -Online</code>). The VM's OOBE time zone also defaults to Pacific regardless of actual location — cosmetic, not the cause (tokens use UTC), fix with <code>tzutil /s "Romance Standard Time"</code> if it bothers you.</Callout>
+
+## First sign-in: invalid_client
+
+<Callout type="error" title="invalid_client / 'failed to authenticate user'">
+```
+Looks like we can't connect to the URL for your organization's MDM terms of use.
+Error: invalid_client
+Description: failed to authenticate user
+```
+This means the signing-in user has **no license that includes Intune**. Assign one (e.g. *Microsoft 365 E5 Developer* — *Power Automate Free* does not include Intune) and wait a few minutes before retrying.
+</Callout>
+
+## Verification (not yet captured)
+
+Confirm with `dsregcmd /status` (`AzureAdJoined : YES`, `MdmUrl` populated) and in Intune → Devices → Windows (device present, primary user set, profile status *Assigned*). These checks were not captured in the session that got enrollment working — do them before relying on this VM for further testing.

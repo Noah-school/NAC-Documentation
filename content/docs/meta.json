@@ -1,4 +1,4 @@
 {
   "title": "POC Guides",
-  "pages": ["index", "lab-overview", "omada-tp-link-install", "packetfence-install", "radius-connection", "opnsense-vlans-dhcp", "omada-vlans", "packetfence-configuration", "EntraID-Configuration", "EntraID-Connection", "EntraID-CloudPKI", "byod-onboarding", "packetfence-eaptls-nac2", "Devices", "known-issues"]
+  "pages": ["index", "lab-overview", "omada-tp-link-install", "packetfence-install", "radius-connection", "opnsense-vlans-dhcp", "omada-vlans", "packetfence-configuration", "EntraID-Configuration", "EntraID-Connection", "EntraID-CloudPKI", "byod-onboarding", "packetfence-eaptls-nac2", "autopilot-enrollment", "packetfence-pki-intune-scep", "Devices", "known-issues"]
 }
