@@ -1,0 +1,70 @@
+---
+title: PacketFence PKI and EAP-TLS for NAC2
+description: Issuing per-device client certificates so a registered device can join the NAC2 802.1X SSID with EAP-TLS, confirmed end to end.
+---
+
+## Overview
+
+PEAP-MSCHAPv2 cannot validate a password against `entra_cvo` because Entra ID exposes no NTLM-equivalent hash (see [Entra Cloud PKI for EAP-TLS](/docs/EntraID-CloudPKI)). This page is the other half: PacketFence's own built-in PKI issuing a client certificate to a device during BYOD onboarding, so it can then join the `NAC2` wireless SSID with EAP-TLS instead of a password.
+
+**Confirmed working end to end** (2026-12-01/02): a test PC that onboarded through the `NAC-Onboarding` portal, received a PKI client certificate and a manual WPA2-Enterprise profile connected to `NAC2` with EAP-TLS. The RADIUS audit log shows `Accept`, `eap_type = TLS`, role `students`, and PacketFence logs `Added VLAN 20 to the returned RADIUS Access-Accept`.
+
+Admin UI: `https://10.0.0.10:1443/admin`.
+
+## Already in place
+
+A PKI CA `CVO Vitant NAC PoC Root CA` with templates `NAC2-Client-TLS` (client auth) and `RADIUS-Server-TLS`, and a RADIUS server certificate already issued by that CA — so RADIUS already trusts certificates this CA signs.
+
+## PKI provider, provisioner and profile
+
+**Step 1, PKI provider:** *Configuration > Integration > PKI Providers > New > PacketFence PKI*. Name `pki_nac2_client`, template `NAC2-Client-TLS`.
+
+<Callout type="warn" title="Common Name Attribute must be the device, not the user">
+Set **Common Name Attribute** to `mac`, not `pid` (username). The PKI refuses to issue a second certificate for a subject that already has one (`Certificate with this Subject already exist`) — with the username as the CN, a user's second device can never get a certificate. Keying the CN on the MAC address instead gives every device its own certificate.
+</Callout>
+
+![PKI provider form](./images/pf-16-pki-provider-form.jpg)
+
+**Step 2, provisioner:** *Policies and Access Control > Provisioners > New > Windows*. ID `windows_nac2_eaptls`, SSID `NAC2`, broadcast on, security WPA2, EAP type EAP-TLS, PKI provider `pki_nac2_client`. **Enforce left off**, so existing registered nodes are not forced to re-provision.
+
+![Windows provisioner](./images/pf-17-windows-provisioner.jpg)
+
+**Step 3, connection profile:** on `byod-portal`'s Provisioners list, add `windows_nac2_eaptls`. Nothing else on the profile changes — `byod_policy`'s root module already ends in `default_provisioning_policy`.
+
+![byod-portal with the provisioner attached](./images/pf-18-byod-portal-provisioner.jpg)
+
+## Fixes needed to get there
+
+These were each a real blocker during the first live test, in the order hit:
+
+- **Portal's own HTTPS certificate.** PacketFence served its self-signed default (`CN=127.0.0.1`), which nothing trusts. Generated a CSR for `packetfence.packetfence.org` from PacketFence's own SSL Certificates page, signed it with the PKI (template `RADIUS-Server-TLS`) and installed it as the HTTP certificate, chained to the PoC CA.
+- **Role VLANs couldn't resolve the portal name.** Fixed with an OPNsense DNS override — see below.
+- **A stray `bypass_vlan = 1`** on the test node overrode its role-to-VLAN mapping and sent it to an unconfigured VLAN 1. Cleared on the node's database row.
+- **Fingerbank didn't classify the test PC as Windows**, so PacketFence's Windows provisioner reported "No provisioner found" (it only checks Fingerbank's `Windows OS` device id). A local Fingerbank combination matching the test PC's DHCP fingerprint to `Windows OS` fixed the classification for any device with that same fingerprint.
+
+## OPNsense: DNS override for the portal name
+
+A device on a role VLAN (e.g. 20) uses OPNsense/Unbound for DNS, which knew nothing about `packetfence.packetfence.org` — only PacketFence's own DNS on the registration VLAN did.
+
+**Services > Unbound DNS > Overrides > +**: Host `packetfence`, Domain `packetfence.org`, Type A, IP `10.0.0.10`.
+
+![Host override form](./images/opn-41-unbound-override-form.jpg)
+
+Save, then Apply.
+
+![Override saved](./images/opn-42-unbound-override-saved.jpg)
+
+Verified with `dig +short @192.168.0.1 packetfence.packetfence.org` → `10.0.0.10`, and from the role VLAN, `nslookup` resolving the same and `Test-NetConnection 10.0.0.10 -Port 443` succeeding.
+
+<Callout title="A stale hosts-file entry can still override this">
+A Windows device can have an old `hosts` entry pointing the same name at the registration-VLAN address. `nslookup` ignores it; `ping` and `curl` don't. Remove it (edit as administrator) and `ipconfig /flushdns`.
+</Callout>
+
+## Confirmed test
+
+With a PKI client certificate for the test device imported into `Current User > Personal`, and a manual WPA2-Enterprise profile ("Smart Card or other certificate", trusting `CVO Vitant NAC PoC Root CA`), the test PC connected to `NAC2`. The RADIUS audit log showed `Accept`, `eap_type = TLS`, SSID `NAC2`, role `students`, and the PacketFence log recorded VLAN 20 on the Access-Accept. No password is involved — the role comes from the node's registration, the identity from the certificate.
+
+## Not yet confirmed
+
+- **The automated Windows Provisioning Agent step.** The portal's own certificate-install flow via the agent (`profile.xml`) was not reached in testing — the device only leaves the registration VLAN once provisioning finishes, so the agent's fixed download URL (which only resolves from the registration VLAN) never got a chance to run from the right place. The test above used a manually imported certificate and a manually built Windows profile instead.
+- **Revocation.** `tls-common` has OCSP/CRL off, so a revoked certificate would still be accepted.
