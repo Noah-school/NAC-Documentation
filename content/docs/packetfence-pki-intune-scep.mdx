@@ -20,9 +20,13 @@ Reuses the app registration from [Entra ID Configuration](/docs/EntraID-Configur
 
 Grant admin consent after adding them, same as the original permissions.
 
+![scep-01-app-registration-permissions](./images/scep-01-app-registration-permissions.png)
+
 ## PacketFence: cloud service and PKI template
 
 **Step 1:** the Intune cloud service integration (*Configuration → Integration → Cloud Services*) from [Entra ID Connection](/docs/EntraID-Connection) is reused as-is for SCEP challenge validation — no second cloud service is needed.
+
+![scep-02-cloud-service](./images/scep-02-cloud-service.png)
 
 **Step 2, PKI template:** PacketFence's existing CA (`CVO Vitant NAC PoC Root CA`) already has two templates: `NAC2-Client-TLS` (client-auth) and `RADIUS-Server-TLS` (server-auth). SCEP must be enabled only on the **client** template.
 
@@ -30,15 +34,30 @@ Grant admin consent after adding them, same as the original permissions.
 SCEP and Cloud Integration were first turned on for `RADIUS-Server-TLS` (extended key usage **ServerAuth**) instead of `NAC2-Client-TLS` (**ClientAuth**). Two problems: a ServerAuth-only certificate can't act as an EAP-TLS client certificate, and with SCEP live on the server template, any Intune-managed device could request a server-auth certificate from the same CA that signs PacketFence's own RADIUS certificate — a device impersonating the RADIUS server becomes possible if a Wi-Fi profile only checks the CA and not the server name. Fix: disable SCEP and Cloud Integration on `RADIUS-Server-TLS`; enable both on `NAC2-Client-TLS` instead, with the Intune cloud service selected and the challenge password left empty.
 </Callout>
 
+![scep-03-pki-template-general](./images/scep-03-pki-template-general.png)
+![scep-04-pki-template-pkcs12-a](./images/scep-04-pki-template-pkcs12-a.png)
+![scep-05-pki-template-pkcs12-b](./images/scep-05-pki-template-pkcs12-b.png)
+![scep-06-pki-template-scep-a](./images/scep-06-pki-template-scep-a.png)
+![scep-07-pki-template-scep-b](./images/scep-07-pki-template-scep-b.png)
+
 On `NAC2-Client-TLS`: **SCEP days before renewal** controls how long before expiry a device may request a new certificate for the same subject — see the renewal-window pitfall below before changing this.
 
 RADIUS itself needed no new TLS profile: the RADIUS server certificate is signed by the same CA as the client certificates, so the chain of trust already covers both (`tls-common`'s certificate profile already trusted the CA). The EAP profile stays on `Default EAP = peap`; an EAP-TLS Wi-Fi profile negotiates EAP-TLS on the client side regardless.
+
+![scep-13-radius-trust-ca](./images/scep-13-radius-trust-ca.png)
 
 ## Intune: trusted certificate, SCEP profile, Wi-Fi profile
 
 **Step 3, trusted certificate:** Devices → Windows → Configuration → Create → New policy → Templates → *Trusted certificate*. Export the CA certificate from PacketFence (*PKI → Certificate Authorities → `CVO Vitant NAC PoC Root CA`*) as `.cer`, destination **Computer certificate store – Root**.
 
+![scep-08-trusted-certificate](./images/scep-08-trusted-certificate.png)
+
 **Step 4, SCEP profile:** Templates → *SCEP certificate*. Certificate type **Device**; Subject name format `CN={{AAD_Device_ID}}`; **Key storage provider: Enroll to Software KSP** (PacketFence requires this); key usage digital signature + key encipherment; key size 2048; hash SHA-2; Root certificate = the trusted certificate above; EKU **Client Authentication** (`1.3.6.1.5.5.7.3.2`); SCEP Server URL `https://<host>/scep/NAC2-Client-TLS`.
+
+![scep-09-scep-profile-edit-a](./images/scep-09-scep-profile-edit-a.png)
+![scep-10-scep-profile-edit-b](./images/scep-10-scep-profile-edit-b.png)
+![scep-11-scep-profile-create-a](./images/scep-11-scep-profile-create-a.png)
+![scep-12-scep-profile-create-b](./images/scep-12-scep-profile-create-b.png)
 
 <Callout type="warn" title="Common Name must be per device, not per user">
 If the template's Common Name Attribute is the username rather than a per-device value (Intune's `{{AAD_Device_ID}}` already gives this), PacketFence's PKI refuses a second certificate for a subject that already has one — a user's second device, or re-enrolling the same device, fails with a subject-already-exists error.
@@ -52,6 +71,9 @@ If the template's Common Name Attribute is the username rather than a per-device
 | SSID | `NAC2` |
 | EAP type | EAP-TLS |
 | Server names | the RADIUS server certificate's DNS name, e.g. `packetfence.packetfence.org` |
+
+![scep-17-wifi-profile-a](./images/scep-17-wifi-profile-a.png)
+![scep-18-wifi-profile-b](./images/scep-18-wifi-profile-b.png)
 
 <Callout title="Profile name vs. SSID">
 Windows shows the Wi-Fi *profile name* (the Intune "Connection name") in its network list, not necessarily the SSID. A profile named e.g. `Lectoren` with SSID `NAC2` shows up as "Lectoren" even though `netsh wlan show interfaces` confirms the SSID is `NAC2`. Pick a connection name that can't be confused with a real nearby network.
@@ -69,9 +91,28 @@ SCEP enrollment failed with `LogError 0x80072f8f`, traced (via `curl.exe -v` on 
 Removing a device's certificate and re-enrolling (to test from scratch) failed with this error. PacketFence's PKI template had **SCEP days before renewal** set to 14 — outside that renewal window, a request for an existing, still-valid subject is refused outright, with no certificate issued. Workaround used: raised the setting to 700 days. This is **not a production-safe value** — it means a device can always re-request a certificate regardless of how recently it got one. A production deployment needs a realistic renewal window and a policy of revoking the old certificate before re-enrolling outside it.
 </Callout>
 
+The portal hostname used in the SCEP URL and the Wi-Fi profile's server name must actually resolve on the device — confirmed on the test VM:
+
+![scep-21-https-dns](./images/scep-21-https-dns.png)
+
+## Confirmed on the device
+
+On the test VM, a certificate issued by `CVO Vitant NAC PoC Root CA` appears in the computer's certificate store (not the current-user store), and the device connects on `NAC2`:
+
+![scep-19-vm-check-a](./images/scep-19-vm-check-a.png)
+![scep-20-vm-check-b](./images/scep-20-vm-check-b.png)
+
+<Callout title="Switching the VM's network adapter for testing">
+To avoid interference from the BYOD-onboarding adapter on the same VM, the test disconnected the BYOD Wi-Fi adapter and used the managed (CORP) one for this test instead.
+</Callout>
+
 ## Known gaps
 
 - **OCSP is off** (`tls-common`'s OCSP profile `default`, Enable = No). A revoked certificate is still accepted. The responder is already configured to point at `pfpki` locally (`http://127.0.0.1:22225/api/v1/pki/ocsp`) with `Response softfail = No` (fail closed if the responder doesn't answer) — turning Enable on and testing a revoke is the next step, not yet done.
+
+  ![scep-14-ocsp-profile-a](./images/scep-14-ocsp-profile-a.png)
+  ![scep-15-ocsp-profile-b](./images/scep-15-ocsp-profile-b.png)
+  ![scep-16-ocsp-profile-c](./images/scep-16-ocsp-profile-c.png)
 - **RADIUS Audit Log confirmation** of the EAP-TLS connection (certificate CN, role, VLAN) is still outstanding.
 - **A second Autopilot-enrolled device** has not yet been tested, so scalability beyond the one device is unconfirmed.
 - A Cloud PKI SCEP profile from the [other EAP-TLS route](/docs/EntraID-CloudPKI) was still assigned to the same test VM during this work, alongside the PacketFence one — multiple client certificates on one device risk Windows picking the wrong one for a given network. Remove whichever route you're not using from the device's assigned profiles.
