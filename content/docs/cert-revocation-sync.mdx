@@ -1,0 +1,113 @@
+---
+title: Certificate Renewal and Revocation
+description: Why Entra ID never revokes PacketFence-issued certificates, and the script that closes that gap.
+---
+
+## Overview
+
+Entra ID issues no certificates itself and has no idea pfpki exists. Issuance runs entirely through the Intune SCEP client talking to PacketFence's own PKI (see [PacketFence PKI with Intune SCEP](/docs/packetfence-pki-intune-scep)). That split has a consequence nothing in the PoC handles automatically: when a device or user is deleted, disabled, or removed from its Entra group, **the certificate pfpki issued to it just keeps working**. Intune only removes the certificate from the device on wipe/retire. With a third-party CA it never tells that CA to revoke anything, and a deleted account doesn't even reach the device.
+
+## Renewal window
+
+The Intune client renews based on *Renewal threshold (%)* in the SCEP profile, by default 20% of the certificate's lifetime before expiry. pfpki separately refuses a new request for an existing CN outside its own `SCEP days before renewal` window. With the template's 365-day lifetime and the original 14-day pfpki window, a renewal attempt at the Intune default threshold (~73 days out) would be rejected, plausibly the source of the `0x87d00905` SCEP error seen during testing. The PoC's current workaround, raising `SCEP days before renewal` to 700, "fixes" that but means a device can request a fresh certificate for its CN at any time, not just near expiry.
+
+Proposed instead: keep the template at 365 days, set the Intune threshold to 30% (~110 days out), and set pfpki's window comfortably above that (e.g. 130 days). Test first with a short-lived template (10 days) and a matching tight window (60% / 8 days) on a single VM, confirm renewal actually happens, and specifically check whether **pfpki revokes the old certificate** when it issues the new one; that's unconfirmed one way or the other. Intune Cloud PKI does this automatically, but it isn't confirmed for pfpki.
+
+## The revocation gap in detail
+
+| Event | What Intune does (Windows, SCEP) | Effect at pfpki |
+|---|---|---|
+| Wipe, retire, unenroll | Removes the cert from the device; revokes it too, but only for Microsoft's own CA | Third-party CA (pfpki): removed from the device, **never revoked at the CA** |
+| Device unassigned from the SCEP profile / removed from its group | Same | Same |
+| User or group deleted in Entra ID | Certificate untouched | Stays valid |
+| License revoked | Certificate untouched | Stays valid |
+| Device removed from Entra/Intune without a prior wipe/retire | Not documented by Microsoft | Stays valid |
+
+Microsoft's own documentation on this is inconsistent (some scenarios are listed under more than one outcome), so it isn't something to rely on as the only control. Other CAs (DigiCert, Entrust) close this by polling Intune's own revocation list. Whether PacketFence does anything like that isn't documented anywhere and wasn't found; the only PacketFence/Intune integration referenced anywhere in this PoC's sources is SCEP challenge validation.
+
+## The script: `cert_revocation_sync.py`
+
+Connects the two systems that don't talk to each other: pfpki (who currently holds a certificate) and Microsoft Graph, read-only (whether that identity may still have one). PacketFence is the only system it ever writes to, and only to revoke.
+
+**What it checks**, per certificate on the `NAC2-Client-TLS` template (never `RADIUS-Server-TLS`, since that template shares the same CA and signs the RADIUS server's own certificate, so revoking anything on it is out of scope by construction):
+
+1. CN in GUID form maps to an Entra device ID. CN containing `@` maps to a UPN. Anything else is skipped, never revoked.
+2. Does the Entra object still exist? Is it enabled? Is it (still, via nested groups) a member of the required group(s)? Optionally: is the device still Intune-managed? Optionally: does it still have an eligible owner?
+3. If any check fails on positive evidence (a clean 404, a successfully-fetched group the device isn't in), the certificate is revoked at pfpki, then re-checked to confirm the revoke actually took.
+
+**Fails safe, deliberately asymmetric.** A Graph timeout, a 403, or a 5xx counts as "unknown" and never causes a revoke; only a clean, positive "this identity is gone" does.
+
+| Safeguard | What it does |
+|---|---|
+| Dry run by default | `run` changes nothing; revoking needs both `--apply` and `allow_apply = true` in the config |
+| Group sanity check | An unreachable group, or one with fewer than `min_group_members` members, aborts the whole run, guarding against a wrong group ID or a missing permission silently reading as "empty" |
+| Grace period | A violation must stay true for `grace_hours` before it's acted on; a self-healing situation (e.g. slow group sync) clears it |
+| Certificate age floor | Certificates younger than `min_cert_age_hours` are never evaluated |
+| Per-run caps | More than `max_revocations_per_run` (or, past 10 certificates in scope, more than `max_revocation_percent`) candidates and **nothing** is revoked that run |
+| Fresh re-check | Right before acting, every candidate is re-evaluated against current Graph data |
+| Template/CN filtering | Server certificates are structurally out of scope, not just excluded by a rule that could be misconfigured |
+| Audit trail | Every decision, not just every revoke, is written to a JSON-lines file |
+
+### Required permissions
+
+A dedicated Entra app registration (`NAC-Cert-Revocation`; reusing `PacketFence-Intune`'s app was deliberately avoided), application permissions, admin consent, read-only: `Device.Read.All`, `User.Read.All`, `Group.Read.All`, `GroupMember.Read.All`, and optionally `DeviceManagementManagedDevices.Read.All`. On the PacketFence side, a dedicated API account scoped to PKI read + revoke only, explicitly **not** the audit `readonly` account already flagged as a credential-reuse finding in [Known Issues](/docs/known-issues).
+
+### Usage
+
+```bash
+python3 cert_revocation_sync.py --config config.ini check         # connectivity + field-mapping check
+python3 cert_revocation_sync.py --config config.ini run           # dry run, inspect the log
+python3 cert_revocation_sync.py --config config.ini run --apply   # revoke for real (needs allow_apply = true)
+```
+
+Exit codes: `0` ok, `1` error, `2` safety stop (nothing revoked either way). Intended to run as a daily systemd timer, secrets passed via an `EnvironmentFile` (`GRAPH_CLIENT_SECRET`, `PF_PASSWORD`), never committed to the config file itself.
+
+## Safe test plan, before anything near production
+
+1. Unit tests against mocked Graph/PacketFence (bundled, network-free).
+2. `backend = file` against a JSON export of test certificates, so no live PKI is touched at all.
+3. `check` against the real environment, to confirm the field mapping actually matches what pfpki returns.
+4. A week or more of real dry runs, comparing candidates against what's actually true.
+5. A **throwaway test certificate** (an invented CN on a test device, removed from its group on purpose), revoked once by hand through the PacketFence UI with browser dev tools open, specifically to confirm the real API path and verb pfpki expects.
+6. With `grace_hours = 0` and `max_revocations_per_run = 1`, run `--apply` once and confirm exactly that one certificate is gone and the connection is now refused (this step needs OCSP turned on first, see the callout above).
+7. Only then raise the limits to production values.
+
+<Callout type="warn" title="What this report explicitly left unconfirmed">
+The PacketFence API paths, field names, auth header and pagination shape (`/api/v1/pki/certs`, `/cert/{id}/{reason}`, ...) were reasoned from an earlier project report and general recollection, **not tested against the lab PacketFence**, because the PacketFence API docs weren't reachable from the authoring environment at the time. Every path is config-driven for exactly this reason, and step 5 above exists specifically to confirm the revoke call before trusting it with anything real. The script itself was validated with 15 mocked tests, not against a real Entra tenant or a real PacketFence instance.
+</Callout>
+
+## Status: superseded by a tested version
+
+This page documents a teammate's proposal and first implementation, written before a second, tested script (`cert_sync.py`) replaced it. That later version was run end-to-end against an isolated Entra test tenant (a throwaway app registration, group and device, never real staff/student identities) and the lab PacketFence, in both dry-run and `--apply` mode:
+
+- `check` and a dry-run `run` passed cleanly against the real Graph tenant and the real pfpki API.
+- Testing surfaced a real pagination bug: pfpki can return `"items": null` once its cursor runs past the actual certificate count, which crashed the original parsing. Fixed.
+- A real revoke was exercised end-to-end against a disposable test certificate (an invented device GUID, never a real identity) and independently confirmed revoked via the PacketFence API, not just the script's own log. This also confirmed the PacketFence test account needs both `PKI_DELETE` and `System - Delete` on its admin role to revoke at all; a plain `readonly` account correctly cannot.
+
+The audit trail from that run, one JSON line per decision:
+
+```json
+{
+  "ts": "2026-12-15T10:17:54+00:00",
+  "mode": "apply",
+  "cert": "15",
+  "cn": "00000000-dead-beef-0000-000000000001",
+  "serial": "38",
+  "decision": "READY",
+  "category": "DELETED",
+  "detail": "device no longer in Entra ID"
+}
+{
+  "ts": "2026-12-15T10:17:55+00:00",
+  "cert": "15",
+  "cn": "00000000-dead-beef-0000-000000000001",
+  "decision": "REVOKED",
+  "category": "DELETED",
+  "reason": "5",
+  "verified": null
+}
+```
+
+`verified: null` is the script's own post-revoke check coming back empty (a shape mismatch in how it reads a single-certificate lookup, not a sign the revoke failed); the revoke itself was confirmed separately through PacketFence's certificate listing, which is why the gap above describes it as independently confirmed rather than relying on this field.
+
+The safety model, scope (`NAC2-Client-TLS` only), and required-permissions list above are unchanged between the two versions. What changed is that the second version has actually been exercised against the real systems it was written for, closing the gap this report flagged as untested.

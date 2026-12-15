@@ -24,6 +24,7 @@
     "wired-byod-guest-vlan",
     "---Reference---",
     "Devices",
+    "cert-revocation-sync",
     "known-issues"
   ]
 }
