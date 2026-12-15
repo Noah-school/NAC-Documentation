@@ -190,7 +190,7 @@ onb:{label:"Route B: stay on Onboarding",steps:[
 ]},
 corp:{label:"Route C: corporate device",skip:1,steps:[
  {t:"Autopilot enrols the corporate device",x:"A corporate Windows device is enrolled through Autopilot. Intune pushes three profiles to it: a trusted root for the NAC CA, a SCEP certificate profile and a Wi-Fi profile for NAC2. No portal and no user action are needed.",tech:"Managed device, so it never uses NAC-Onboarding.",
-  legs:[{path:[[130,120],[200,120],[200,508],[1025.7,508],[1025.7,492]],tag:"Profiles",ok:1}],nodes:["entra","cl"]},
+  legs:[{path:[[130,120],[200,120],[200,480],[1025.7,480],[1025.7,462]],tag:"Profiles",ok:1}],nodes:["entra","cl"]},
  {t:"The device requests a certificate",x:"The SCEP profile makes the device generate a key and send a certificate request to the PacketFence SCEP URL.",tech:"Template NAC2-Client-TLS, subject CN={{AAD_Device_ID}}, EKU Client Authentication.",
   legs:[{path:clToPF,tag:"SCEP request"}],nodes:["cl","ap","sw","opn","pf"]},
  {t:"PacketFence validates the challenge with Intune",x:"PacketFence does not take the request on trust. It validates the SCEP challenge through the Intune cloud service.",tech:"Entra app registration with the Intune scep_challenge_provider permission.",
