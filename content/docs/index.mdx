@@ -30,6 +30,7 @@ This proof of concept shows how an organisation can move RADIUS authentication f
   }
   ifr.addEventListener('load', function(){
     resize();
+    setInterval(resize, 200);
     try {
       new ResizeObserver(resize).observe(ifr.contentWindow.document.documentElement);
     } catch (e) {}
