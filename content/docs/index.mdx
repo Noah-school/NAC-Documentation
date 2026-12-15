@@ -8,9 +8,7 @@ This proof of concept shows how an organisation can move RADIUS authentication f
 
 ## Topology
 
-![Hand-drawn network topology](./images/network-topology-handdrawn.svg)
-
-An animated, hand-drawn walkthrough of the same topology, covering both the BYOD onboarding flow and the EAP-TLS flow for managed devices. Play, pause or step through it.
+### POC
 
 <iframe
   id="device-access-flow-iframe"
@@ -39,9 +37,10 @@ An animated, hand-drawn walkthrough of the same topology, covering both the BYOD
 })();
 `}</script>
 
+### TO BE
 
-## Where we are
-The wireless BYOD side works end to end, including the group-based role assignment: a student joins the open `NAC-Onboarding` SSID, signs in with a Microsoft 365 account on the PacketFence portal, and lands on the VLAN of their Entra group's role (the student VLAN for a `students` group member). Managed devices (EAP-TLS) are in progress: the Entra/Intune certificate authority and device-certificate profiles now exist, but no device is enrolled yet and PacketFence hasn't switched to EAP-TLS. Wired 802.1X and internet rules per VLAN are still open, see [Known issues](/docs/known-issues).
+![Target architecture: two branches, each with its own firewall, switch and access point, connected over VPN to PacketFence and the Omada controller in Azure](./images/network-topology-handdrawn.svg)
+
 
 <Cards>
   <Card title="Lab overview" href="/docs/lab-overview">

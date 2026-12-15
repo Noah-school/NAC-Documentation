@@ -36,8 +36,8 @@ svg{width:100%;height:auto;display:block}
 #vlanTxt,#think{transition:opacity .5s}
 #okb{transform-box:fill-box;transform-origin:center;transition:transform .55s cubic-bezier(.3,1.7,.5,1),opacity .3s}
 .seg.cur{background:#a5d8ff}
-.tabs{display:flex;gap:8px;flex-wrap:wrap;margin:10px 0 6px}
-.tab{font:inherit;border:2px solid #1e1e1e;background:#fff;color:#1e1e1e;border-radius:12px;padding:5px 14px;cursor:pointer}
+.tabs{display:flex;gap:6px;flex-wrap:nowrap;margin:8px 0 14px}
+.tab{flex:1 1 0;min-width:0;text-align:center;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;font:inherit;font-size:13px;border:2px solid #1e1e1e;background:#fff;color:#1e1e1e;border-radius:8px;padding:4px 8px;cursor:pointer}
 .tab[aria-pressed=true]{background:#1e1e1e;color:#fff}
 .tab.warn{border-color:#e03131;color:#c92a2a}
 .tab.warn[aria-pressed=true]{background:#e03131;border-color:#e03131;color:#fff}
@@ -51,7 +51,7 @@ svg{width:100%;height:auto;display:block}
 #nd-at>g:first-child>path:nth-child(2){stroke:#e03131}
 #notes text,#atRes{paint-order:stroke;stroke:#fff;stroke-width:6px;stroke-linejoin:round;transition:opacity .4s}
 .tab small{opacity:.7;margin-left:4px}
-.cap{margin-top:6px;padding:14px 20px;border-radius:18px;background:#f8f9fa;border:2px solid #1e1e1e;min-height:118px}
+.cap{margin-top:6px;padding:14px 20px;border-radius:18px;background:#f8f9fa;border:2px solid #1e1e1e;overflow:hidden}
 .cap>div{transition:opacity .3s ease,transform .3s ease}
 .cap.swap>div{opacity:0;transform:translateY(4px)}
 .cap h2{margin:0 0 4px;font:700 19px system-ui,-apple-system,Segoe UI,Roboto,Helvetica,Arial,sans-serif}
@@ -83,8 +83,7 @@ html.dark .ctr{color:#868e96}
 html.dark .src{color:#868e96}
 html.dark .src a{color:#4dabf7}
 </style></head><body>
-<h1>NAC solution: how a device gets access</h1>
-<p style="margin:0;color:#6b727a">Three ways onto the Wi-Fi. PacketFence decides which network a device lands on, using Entra ID for identity.</p>
+<h1>NAC solution</h1>
 <div class="tabs" id="tabs"></div>
 <div class="tabs" id="tabs2" style="display:none"></div>
 <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1134.26 520" class="excalidraw-svg" id="stage" role="img" aria-label="Network diagram with Entra, PacketFence, Omada controller, OPNsense, switch, access point and a client"><metadata /><defs><style class="style-fonts">
@@ -127,7 +126,7 @@ html.dark .src a{color:#4dabf7}
 <div class="cap" id="cap" aria-live="polite"><div><h2 id="ttl"></h2><p id="txt"></p><div class="tech" id="tech"></div></div></div>
 <div class="bar" id="bar"></div>
 <div class="ctl"><button class="b" id="prev">◀ Back</button><button class="b p" id="play">Pause</button><button class="b" id="next">Next ▶</button><button class="b" id="restart">Restart</button><span class="ctr" id="ctr"></span></div>
-<p class="src">Based on the project documentation: <a href="https://noah-school.github.io/NAC-Documentation/docs/byod-onboarding/" target="_blank" rel="noopener">BYOD onboarding</a> · <a href="https://noah-school.github.io/NAC-Documentation/docs/lab-overview/" target="_blank" rel="noopener">Lab overview</a> · <a href="https://noah-school.github.io/NAC-Documentation/docs/packetfence-eaptls-nac2/" target="_blank" rel="noopener">EAP-TLS for NAC2</a> · <a href="https://noah-school.github.io/NAC-Documentation/docs/known-issues/" target="_blank" rel="noopener">Known issues</a></p>
+
 <script>
 const $=id=>document.getElementById(id),SVGNS="http://www.w3.org/2000/svg";
 const ACC="#1971c2",OK="#2f9e44",BAD="#e03131",WARN="#f08c00";
@@ -177,7 +176,7 @@ nac2:{label:"Route A: NAC2 with agent",steps:[
  {t:"Access granted on the role VLAN",x:"PacketFence answers Access-Accept with the VLAN of the user's role, here VLAN 20 for a student, and the AP opens the port.",tech:"In the lab, role VLANs have no firewall rules or internet yet.",
   legs:[{path:fromPF,tag:"Accept VLAN 20",ok:1}],nodes:NA,lk:["granted","VLAN 20"]}
 ]},
-onb:{label:"Route B: stay on Onboarding (guest)",steps:[
+onb:{label:"Route B: stay on Onboarding",steps:[
  {t:"Continue without the agent",x:"The user skips the agent and simply carries on. The device stays connected to NAC-Onboarding.",tech:"No certificate is issued, and the device never switches to NAC2.",
   nodes:["cl","pf"],pulseCl:1},
  {t:"PacketFence picks the guest VLAN",x:"A device that signed in through the portal but isn't on NAC2 is placed in the guest VLAN.",tech:"VLAN 40 (guest), 192.168.40.0/24.",
@@ -189,7 +188,7 @@ onb:{label:"Route B: stay on Onboarding (guest)",steps:[
  {t:"Wi-Fi access in the guest VLAN",x:"OPNsense hands the device an address on the guest network. The device has Wi-Fi access, but only as a guest.",tech:"192.168.40.x from OPNsense DHCP. Firewall rules per VLAN are still to do in the lab.",
   legs:[{path:[[510,339.7],[865.7,339.7],[1025.7,339.7],[1025.7,430]],tag:"DHCP",ok:1}],nodes:["opn","sw","ap","cl"],lk:["granted","VLAN 40"]}
 ]},
-corp:{label:"Route C: corporate device (Intune)",skip:1,steps:[
+corp:{label:"Route C: corporate device",skip:1,steps:[
  {t:"Autopilot enrols the corporate device",x:"A corporate Windows device is enrolled through Autopilot. Intune pushes three profiles to it: a trusted root for the NAC CA, a SCEP certificate profile and a Wi-Fi profile for NAC2. No portal and no user action are needed.",tech:"Managed device, so it never uses NAC-Onboarding.",
   legs:[{path:[[130,120],[200,120],[200,508],[1025.7,508],[1025.7,492]],tag:"Profiles",ok:1}],nodes:["entra","cl"]},
  {t:"The device requests a certificate",x:"The SCEP profile makes the device generate a key and send a certificate request to the PacketFence SCEP URL.",tech:"Template NAC2-Client-TLS, subject CN={{AAD_Device_ID}}, EKU Client Authentication.",
@@ -360,5 +359,30 @@ $("next").onclick=()=>{auto=false;sync();go(cur+1)};
 $("prev").onclick=()=>{auto=false;sync();go(cur-1)};
 $("restart").onclick=()=>{tour=true;jump(atkView?atkKeys[0]:"nac2")};
 addEventListener("keydown",e=>{if(e.key=="ArrowRight")$("next").click();if(e.key=="ArrowLeft")$("prev").click();if(e.key==" "&&e.target.tagName!="BUTTON"){e.preventDefault();$("play").click()}});
-buildBar();setLock(null);go(0);
+buildBar();setLock(null);
+function measureCap(){
+  const cap=$("cap");
+  const clone=cap.cloneNode(true);
+  clone.removeAttribute("id");
+  clone.classList.remove("swap");
+  clone.style.position="absolute";clone.style.visibility="hidden";clone.style.pointerEvents="none";
+  clone.style.height="auto";clone.style.left="-9999px";clone.style.top="0";clone.style.width=cap.clientWidth+"px";
+  document.body.appendChild(clone);
+  const ttlEl=clone.querySelector("#ttl"),txtEl=clone.querySelector("#txt"),techEl=clone.querySelector("#tech");
+  let max=0;
+  mainKeys.forEach(k=>{
+    stepsFor(k).forEach((st,idx)=>{
+      ttlEl.textContent=(idx+1)+". "+st.t;
+      txtEl.textContent=st.x;
+      techEl.textContent=st.tech||"";
+      max=Math.max(max,clone.scrollHeight);
+    });
+  });
+  document.body.removeChild(clone);
+  if(max>0)cap.style.height=max+"px";
+}
+measureCap();
+let capRz;
+addEventListener("resize",()=>{clearTimeout(capRz);capRz=setTimeout(measureCap,150)});
+go(0);
 </script></body></html>
