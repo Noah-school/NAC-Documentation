@@ -144,22 +144,3 @@ The main limitation: the TP-Link SG2008P does not act on the RADIUS Disconnect f
 | VLAN 40 immediately, no portal | Same: known MAC (for example the one of VITANT-94) | Expected; use a new MAC for a real BYOD test |
 | `dnsNotFound` on `neverssl.com` | The device has no IP yet | `ipconfig`, then `ipconfig /renew` |
 
-<Callout type="warn" title="Guest VLAN is not isolated yet">
-The OPNsense rule "pass any > any" is still active, so VLAN 40 can still reach internal servers. Do not show this as proof of segmentation.
-</Callout>
-
-## Evidence and clean-up
-
-Take the screenshots right away: the PacketFence RADIUS Audit Log is kept for one day.
-
-- PacketFence > *Auditing > RADIUS Audit Logs*, search for the test MAC: first *Accept, Unregistered* with `Tunnel-Private-Group-Id = 50` in the RADIUS Reply, then *Accept, Registered* with `Tunnel-Private-Group-Id = 40`.
-- PacketFence > *Nodes* > the MAC: status *Registered*, the Entra user, and on the *Location* tab VLAN 50 > 40.
-- Omada > *Clients*: the laptop on port 7 in VLAN 40.
-- On the laptop: `ipconfig` with an address in `192.168.40.x`.
-
-After the test:
-
-- Restore the real MAC on BYOD-WIN: `Reset-NetAdapterAdvancedProperty -Name "Ethernet 2" -RegistryKeyword NetworkAddress`.
-- Proxmox: remove USB port **2-3** from VM 103 and give it back to **VM 104**.
-- Run the regression test on VITANT-94 (see Step 5).
-- Optional: delete the test nodes (`02:aa:bb:cc:00:xx`) in PacketFence > *Nodes*.

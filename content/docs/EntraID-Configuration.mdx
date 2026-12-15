@@ -117,10 +117,6 @@ echo "${TOKEN:0:20}..."
 # output: eyJ0eXAiOiJKV1QiLCJu...
 ```
 
-<Callout type="warn" title="Prefer jq over grep/cut">
-`grep -o '"access_token":"[^"]*' | cut -d'"' -f4` silently returns nothing on a failed request, with no error visible. Use `jq -r .access_token`, and when the token comes back empty, re-run the same `curl` piped to `jq` instead (no `-r .access_token`) to see the full error response.
-</Callout>
-
 If you get a token, query the first three managed devices:
 
 ```bash

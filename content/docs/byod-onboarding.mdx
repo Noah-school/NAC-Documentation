@@ -173,7 +173,3 @@ The node's record in PacketFence confirms the same result directly: status `Regi
 | `pfdns`: address already in use                     | NetBird DNS on port 53                                      | `netbird up --disable-dns`                                 |
 | Portal says network connectivity is not detected    | No Disconnect reached the AP                                | Switch type, connector and path above                      |
 | Every sign-in lands on `guest`/VLAN 40, no error even at DEBUG | `memberOf` rule condition used the group's Object ID (GUID) instead of its display name | Use the display name, e.g. `SG-Leerlingen` (see callout above) |
-
-<Callout type="warn" title="Replace the secrets seen on screen">
-The client secret of the portal app and the RADIUS shared secret were visible during setup. Create new ones before the lab is shared further.
-</Callout>
