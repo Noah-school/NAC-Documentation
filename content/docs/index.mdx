@@ -7,30 +7,37 @@ description: Installation and configuration guides for the Applied Security Proj
 This proof of concept shows how an organisation can move RADIUS authentication for its wired and wireless network to the cloud. The goal is to replace a local RADIUS server with a centrally hosted PacketFence instance that performs 802.1X network access control (NAC) for devices connecting through an Omada switch and access point.
 
 ## Topology
-```mermaid
-architecture-beta
-    service bletchley(internet)[Bletchley network]
-    service entra(cloud)[Entra ID]
 
-    group nuc(server)[NUC]
-    group vnet(cloud)[VNET] in nuc
-    group school(server)[SCHOOL] in vnet
+![Hand-drawn network topology](./images/network-topology-handdrawn.svg)
 
-    service pf(server)[PacketFence RADIUS] in vnet
-    service opn(server)[OPNsense VPN tunnel to PF] in school
-    service omada(server)[Omada controller] in school
+An animated, hand-drawn walkthrough of the same topology, covering both the BYOD onboarding flow and the EAP-TLS flow for managed devices. Play, pause or step through it.
 
-    service sw(server)[Switch]
-    service ap(internet)[AP]
+<iframe
+  id="device-access-flow-iframe"
+  src={`${process.env.NEXT_PUBLIC_BASE_PATH ?? ''}/diagrams/device-access-flow.html`}
+  title="NAC solution: how a device gets access"
+  style={{ width: '100%', height: '600px', border: 'none', borderRadius: '8px', display: 'block' }}
+  suppressHydrationWarning
+/>
 
-    bletchley:R -- L:opn
-    pf:B -- T:opn
-    opn:R -- L:sw
-    omada:T -- B:opn
-    omada:R -- B:sw
-    sw:R -- L:ap
-    pf:T -- B:entra
-```
+<script>{`
+(function(){
+  var ifr = document.getElementById('device-access-flow-iframe');
+  if (!ifr) return;
+  function resize(){
+    try {
+      var doc = ifr.contentWindow.document;
+      ifr.style.height = doc.documentElement.scrollHeight + 'px';
+    } catch (e) {}
+  }
+  ifr.addEventListener('load', function(){
+    resize();
+    try {
+      new ResizeObserver(resize).observe(ifr.contentWindow.document.documentElement);
+    } catch (e) {}
+  });
+})();
+`}</script>
 
 
 ## Where we are
