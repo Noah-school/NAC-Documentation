@@ -1,0 +1,78 @@
+---
+title: Managed Device – Wired 802.1X (EAP-TLS)
+description: The steps that made an Intune-managed Windows device connect over a cable with its device certificate and land on the staff VLAN.
+---
+
+## Overview
+
+The managed device VITANT-94 already had its device certificate from the PacketFence PKI (Intune SCEP), and PacketFence already had the `entra_devices` source that maps the device group `VITANT-DEV-LEC` to the role **staff** (see [PacketFence PKI with Intune SCEP](/docs/packetfence-pki-intune-scep)). Still, on the cable Windows kept showing **"Action needed / Sign in"** and the device ended up on VLAN 50 without internet.
+
+The cause: **Intune had no wired network profile.** Only these profiles were on the device:
+
+| Profile | Purpose | Keep? |
+| --- | --- | --- |
+| `NAC PF Root CA Trust` | Root CA of the PacketFence PKI | yes |
+| `NAC Device Client Auth SCEP PF` | Device certificate from the PacketFence PKI | yes |
+| `NAC Root CA Trust` | Cloud PKI root (old route) | no, unassign |
+| `NAC Device Client Auth SCEP` | Cloud PKI device certificate (old route) | no, unassign |
+| `WiFi Lectoren` | Wi-Fi profile for `NAC2` | yes (Wi-Fi only) |
+
+Without a wired profile from Intune, Windows used a wired profile in **user** mode. The device certificate lives in the **computer** store, so Windows found no certificate and asked the user to sign in.
+
+<Callout type="info" title="A cable never joins an SSID">
+Windows labelled the Ethernet connection "NAC-Onboarding". That is only the name of the Windows network profile. `NAC-Onboarding` and `NAC2` exist only on Wi-Fi.
+</Callout>
+
+## Steps
+
+### Step 1: unassign the old Cloud PKI profiles
+
+*Intune > Devices > Windows > Configuration* — open `NAC Root CA Trust` and `NAC Device Client Auth SCEP` — *Properties > Assignments* — remove the group of the managed device.
+
+Why: the Cloud PKI certificate (issuer `NAC Issuing CA`) has the **same CN** as the PacketFence certificate. Windows may pick it, and PacketFence does not trust that CA.
+
+### Step 2: create a Wired network profile in Intune
+
+*Intune > Devices > Windows > Configuration > Create > New policy* — *Windows 10 and later* — *Templates* — **Wired network**.
+
+| Setting | Value |
+| --- | --- |
+| Authentication mode | **Machine** |
+| EAP type | **EAP-TLS** |
+| Certificate server names | `packetfence` |
+| Root certificates for server validation | `NAC PF Root CA Trust` |
+| Client certificate for client authentication | `NAC Device Client Auth SCEP PF` |
+| Assignment | a **device** group with the managed device (not a user group) |
+
+`packetfence` is the CN of the RADIUS server certificate of PacketFence.
+
+### Step 3: sync and restart Windows
+
+On the device: *Settings > Accounts > Access work or school > Info > Sync*, then **restart Windows**. Plug the cable into switch port 7.
+
+## Check
+
+On the device (PowerShell):
+
+```powershell
+netsh lan show interfaces
+netsh lan show profiles
+ipconfig /all
+```
+
+| Check | Expected (our result, 2026-12-13) |
+| --- | --- |
+| `netsh lan show interfaces` | Ethernet 2 (ASIX USB adapter): `Connected. Authentication succeeded.` |
+| `netsh lan show profiles` | `Applied: Machine Profile`, EAP type *Microsoft: Smart Card or other certificate*, `802.1X auth credential: Machine credential` |
+| `ipconfig /all` | `192.168.10.168/24`, gateway and DNS `192.168.10.1` (VLAN 10) |
+| PacketFence > *Nodes* > the MAC | `Ethernet-EAP`, switch `192.168.0.206` port 7, username = Entra device ID (`050b78bd-...`), role **staff**, VLAN **10** |
+
+Before the fix, `netsh lan show profiles` showed `Applied: User Profile` and `User credential`.
+
+For the evidence also take a screenshot of PacketFence > *Auditing > RADIUS Audit Logs* for the MAC **the same day** (the log is kept for one day).
+
+## Not done yet
+
+- Delete the old wired **user** profile on the device: `netsh lan delete profile interface="<adapter name>"`.
+- Delete the Cloud PKI certificate (issuer `NAC Issuing CA`) in `certlm.msc` > *Personal > Certificates*.
+- Negative test: remove the device from `VITANT-DEV-LEC` and reconnect. It must not get VLAN 10.

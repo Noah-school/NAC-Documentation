@@ -1,0 +1,165 @@
+---
+title: BYOD – Wired (Guest VLAN)
+description: Let a personal laptop on a switch port sign in with Entra ID in the PacketFence portal and always land on the guest VLAN.
+---
+
+## Overview
+
+A personal laptop (BYOD) that is plugged into a switch port always ends up on the **guest VLAN 40** after it signs in with Entra ID. Full access over a cable is only for Intune-managed devices with a certificate (VLAN 10, see [Managed Device – Wired 802.1X](/docs/wired-eaptls-managed-device)).
+
+This setup has been live in the lab since 2026-12-13 and was tested that day: BYOD-WIN landed on VLAN 40 after the Entra sign-in. Nothing has to be created again; this page explains how it is set up, how to test it and how to rebuild it.
+
+| Situation on a wired port | VLAN | Tested 2026-12-13 |
+| --- | --- | --- |
+| Unknown device, not signed in yet | 50 (registration, portal) | yes |
+| BYOD after the Entra sign-in (student, teacher or guest) | 40 (guest) | yes |
+| Intune-managed device with a certificate (802.1X) | 10 (staff) | yes |
+| MAC address of a managed device, without a certificate | 40 (guest) | yes |
+
+On Wi-Fi the BYOD flow stays as it is: with a certificate on `NAC2` goes to VLAN 20, without a certificate on `NAC-Onboarding` goes to VLAN 40 (see [BYOD Onboarding](/docs/byod-onboarding)).
+
+## How it works
+
+1. The laptop does not speak 802.1X, so the switch falls back to **MAB** and sends the MAC address to PacketFence.
+2. PacketFence does not know the MAC: profile `wired_byod` goes to registration **VLAN 50**. DHCP, DNS and the portal come from PacketFence.
+3. The user signs in with Entra ID. PacketFence registers the device with the role of the Entra group (for example `students`).
+4. The test switch does not act on the RADIUS Disconnect from PacketFence, so the user unplugs and replugs the cable (see [Limitations](#limitations-and-troubleshooting)).
+5. The new MAB request hits the VLAN filter `BYOD_wired_gast`: every wired device without 802.1X becomes **guest** on **VLAN 40**, also when the Entra group is students or teachers.
+
+## Step 1: Omada switch (SG2008P)
+
+The switch has to hand a device without 802.1X to PacketFence via MAB, instead of parking it on a VLAN by itself.
+
+1. Open *Settings > Authentication > 802.1X* (in Omada 6 the menu may be *Network Config > Authentication > 802.1X*).
+2. Check:
+
+| Setting | Value |
+| --- | --- |
+| 802.1X | **on** |
+| RADIUS Profile | **PacketFence** |
+| VLAN Assignment | **on** |
+| Guest VLAN | **off** |
+| Ports 3–7 on the SG2008P | **802.1X + MAB** (Omada shows this as "hybrid") |
+
+3. Open *Settings > Wired Networks > LAN > Profiles* — profile **NAC-access** (linked to port 7) — *Spanning Tree* — **Edge Port on**.
+4. Click **Apply** each time.
+
+<Callout type="warn" title="Why the Guest VLAN is off">
+With a Guest VLAN, the switch puts a device without 802.1X on VLAN 50 by itself, without asking PacketFence. PacketFence then does not know on which port the device is and cannot move it after the sign-in. Unknown devices still get VLAN 50, but now from PacketFence.
+</Callout>
+
+Without **Edge Port** the port waits about 30 seconds (spanning tree) before it forwards traffic, and Windows often gives up on DHCP in the meantime.
+
+## Step 2: PacketFence portal module `byod_wired_guest`
+
+On Wi-Fi, BYOD gets the choice with or without a certificate. On the cable we only show the sign-in.
+
+*Configuration > Advanced Access Configuration > Portal Modules* > **New Portal Module** > type **Root**.
+
+| Setting | Value |
+| --- | --- |
+| Identifier | `byod_wired_guest` |
+| Description | `Wired BYOD: alleen Entra-login, daarna gast` |
+| Modules | only **`entra_cvo_login`** (the same sign-in as on Wi-Fi) |
+
+## Step 3: PacketFence connection profile `wired_byod`
+
+*Configuration > Policies and Access Control > Connection Profiles* > **New Connection Profile**.
+
+| Setting | Value |
+| --- | --- |
+| Profile Name | `wired_byod` |
+| Filter | **Connection Type** = `Ethernet-NoEAP` (wired via MAB) |
+| Root Portal Module | `byod_wired_guest` |
+| Automatically register devices | **off** |
+| Recompute role from portal (`mac_auth_recompute_role_from_portal`) | **on** |
+| Sources | only **`entra_cvo`** (not `local`) |
+
+Managed devices come in as `Ethernet-EAP` and stay on the profile `wired-nac2`.
+
+## Step 4: PacketFence VLAN filter `BYOD_wired_gast`
+
+After the sign-in, `entra_cvo` gives the role of the Entra group (for example `students`). This filter turns every wired MAB device into a guest anyway.
+
+*Configuration > Advanced Access Configuration > Filter Engines > VLAN Filters* > **New VLAN Filter**.
+
+| Setting | Value |
+| --- | --- |
+| Rule name | `BYOD_wired_gast` |
+| Status | **enabled** |
+| Scopes | **`RegisteredRole`** |
+| Condition | `connection_type == "Ethernet-NoEAP" && node_info.category != "iot"` |
+| Role | **`guest`** |
+| Run actions | **enabled** |
+
+The second part of the condition keeps printers and IoT devices (role `iot`) out of the filter. The switch entry `192.168.0.206` does not change: the role `guest` already maps to VLAN 40 and the registration VLAN is 50.
+
+## Step 5: test with BYOD-WIN
+
+The BYOD test device is the VM **BYOD-WIN (VM 103)** on the NUC. The only wired test adapter (ASIX, `9c:69:d3:50:b1:40`, cable to switch port 7) is handed to that VM via USB passthrough.
+
+### Preparation
+
+1. **Proxmox:** shut down **VM 104 (VITANT-94)**. Then *VM 103 > Hardware > Add > USB Device > Use USB Port* > port **2-3** (AX88179B, serial `0050B140`).
+2. **BYOD-WIN** (PowerShell as administrator): stop Wired AutoConfig. A normal BYOD laptop does not run it, and otherwise Windows asks to sign in and everything takes longer.
+
+   ```powershell
+   Stop-Service dot3svc -Force
+   Set-Service dot3svc -StartupType Manual
+   ```
+
+3. Turn off Wi-Fi on BYOD-WIN.
+4. Give the adapter a **new, unknown MAC address**. The adapter carries the MAC of VITANT-94, which PacketFence already knows. Use a new number per test (`...0005`, `...0006`, ...). Find the adapter name with `Get-NetAdapter`.
+
+   ```powershell
+   Set-NetAdapterAdvancedProperty -Name "Ethernet 2" -RegistryKeyword NetworkAddress -RegistryValue 02AABBCC0005
+   ```
+
+<Callout type="error" title="Two identical USB adapters on the NUC">
+USB port **2-1** holds a second ASIX adapter with the same ID (`0b95:1790`). That one is the LAN uplink of `vmbr1` and carries the whole lab. Always pass the test adapter through **by USB port (2-3)**, never by vendor/device ID.
+</Callout>
+
+### The test
+
+1. Plug the cable into port 7 and wait about 20 seconds. `ipconfig` must show an address in `192.168.50.x`. If you see `169.254.x.x`, run `ipconfig /renew`.
+2. Firefox shows "Open network login page", or browse to `http://neverssl.com` (http, not https). You land on the PacketFence portal.
+3. Sign in with an **Entra account** (for example a student). The portal shows "Role students has been assigned...".
+4. Unplug the cable, wait 10 seconds and plug it back in. Wait about 20 seconds and run `ipconfig /renew`.
+5. Expected: an address in **`192.168.40.x`**.
+
+### Regression test afterwards
+
+Give the USB adapter back to **VM 104** (port 2-3), start VITANT-94, unplug and replug the cable. `ipconfig` must show **`192.168.10.x`**, and PacketFence must show *Wired 802.1x* with the device ID, not *Wired MAC Auth*.
+
+## Limitations and troubleshooting
+
+The main limitation: the TP-Link SG2008P does not act on the RADIUS Disconnect from PacketFence for wired devices, so after the sign-in the user has to unplug the cable for a moment. The access point does act on the same Disconnect, so on Wi-Fi the move happens automatically. In production CVO Vitant uses Cisco switches, which support it (`aaa server radius dynamic-author`).
+
+| What you see | Cause | Fix |
+| --- | --- | --- |
+| Portal keeps loading after the sign-in, "Unable to detect network connectivity" | The switch ignores the Disconnect, the device stays on VLAN 50 | Unplug, wait 10 s, replug, `ipconfig /renew` |
+| `169.254.x.x` after plugging in | Windows asked for DHCP before the port was open and only retries after 5 minutes | `ipconfig /renew` |
+| Windows asks to "Sign in" and everything is slow | Wired AutoConfig (`dot3svc`) answers 802.1X, the switch only falls back to MAB after a timeout | Stop `dot3svc` on the BYOD laptop (never on VITANT-94) |
+| No pop-up, you have to open the portal yourself | The MAC is already registered, PacketFence does not redirect it | Use a new MAC address |
+| VLAN 40 immediately, no portal | Same: known MAC (for example the one of VITANT-94) | Expected; use a new MAC for a real BYOD test |
+| `dnsNotFound` on `neverssl.com` | The device has no IP yet | `ipconfig`, then `ipconfig /renew` |
+
+<Callout type="warn" title="Guest VLAN is not isolated yet">
+The OPNsense rule "pass any > any" is still active, so VLAN 40 can still reach internal servers. Do not show this as proof of segmentation.
+</Callout>
+
+## Evidence and clean-up
+
+Take the screenshots right away: the PacketFence RADIUS Audit Log is kept for one day.
+
+- PacketFence > *Auditing > RADIUS Audit Logs*, search for the test MAC: first *Accept, Unregistered* with `Tunnel-Private-Group-Id = 50` in the RADIUS Reply, then *Accept, Registered* with `Tunnel-Private-Group-Id = 40`.
+- PacketFence > *Nodes* > the MAC: status *Registered*, the Entra user, and on the *Location* tab VLAN 50 > 40.
+- Omada > *Clients*: the laptop on port 7 in VLAN 40.
+- On the laptop: `ipconfig` with an address in `192.168.40.x`.
+
+After the test:
+
+- Restore the real MAC on BYOD-WIN: `Reset-NetAdapterAdvancedProperty -Name "Ethernet 2" -RegistryKeyword NetworkAddress`.
+- Proxmox: remove USB port **2-3** from VM 103 and give it back to **VM 104**.
+- Run the regression test on VITANT-94 (see Step 5).
+- Optional: delete the test nodes (`02:aa:bb:cc:00:xx`) in PacketFence > *Nodes*.
